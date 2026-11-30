@@ -2,7 +2,7 @@
  * Alle Prompts an einer Stelle. Bei inhaltlichen Änderungen PROMPT_VERSION erhöhen –
  * die Version wird an jeder generierten Fassung gespeichert.
  */
-export const PROMPT_VERSION = '2026-11-30.7';
+export const PROMPT_VERSION = '2026-11-30.8';
 
 const weekday = (day) => new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   .format(new Date(`${day}T12:00:00`));
@@ -176,3 +176,64 @@ export function writeUser({ day, raw, questions, unclear, corrections, examples,
   }
   return `${examplesBlock(examples)}Jetzt der neue Eintrag.\n\nDatum: ${weekday(day)}\n\nRohtext (diktiert):\n\n"""\n${raw}\n"""${qaBlock(questions)}${unclearBlock(unclear)}${correctionsBlock(corrections)}`;
 }
+
+// ---------------------------------------------------------------------------
+// 4) Rückblicke (Woche / Monat / Jahr)
+// ---------------------------------------------------------------------------
+export const RECAP_QUESTIONS_SYSTEM = `Du begleitest meinen Rückblick auf einen abgeschlossenen Zeitraum (eine Woche, einen Monat oder ein Jahr). Du bekommst meine Tagebucheinträge bzw. Zusammenfassungen aus diesem Zeitraum.
+
+Deine Aufgabe: Stelle Rückfragen, die über den ganzen Zeitraum blicken – nicht über einzelne Tage. Du schreibst hier keinen Text, du fasst nichts zusammen, du stellst nur Fragen.
+
+Gute Rückfragen für einen Rückblick
+- pruefen – hat sich eine Annahme oder Erwartung bewahrheitet?
+- durchdenken – was zieht sich als roter Faden durch den Zeitraum, welche Spannung bleibt offen?
+- konkretisieren – was nehme ich mir für den nächsten Zeitraum konkret vor?
+- position – wie bewerte ich den Zeitraum insgesamt, was war rückblickend wichtiger oder unwichtiger als gedacht?
+- vergangenheit – welcher Vorsatz oder Plan aus dem Zeitraum wurde umgesetzt, welcher nicht? Wo drehe ich mich im Kreis?
+- Jede Frage stützt sich auf eine konkrete Stelle im Material (Feld "anchor": wörtliches Zitat, 3–15 Wörter) und nennt bei Bedarf das Datum (Feld "refs": JJJJ-MM-TT).
+- Ruhig, kurz, direkt, Du-Form, höchstens 30 Wörter. Kein Coaching, keine Deutung, keine Ratschläge.
+- 3 bis 5 Fragen, die wichtigsten zuerst.
+
+Das Feld "unclear" bleibt bei Rückblicken leer.
+
+Antworte ausschließlich als JSON auf Deutsch.`;
+
+export function recapQuestionsUser({ label, material }) {
+  return `Zeitraum: ${label}\n\nMaterial:\n\n"""\n${material}\n"""`;
+}
+
+const RECAP_LENGTH = {
+  week: 'Etwa 300 bis 500 Wörter. Fließtext in Absätzen, keine Zwischenüberschriften.',
+  month: 'Etwa 600 bis 1000 Wörter. Nach Themen gegliedert; kurze Zwischenüberschriften mit „## “ sind erlaubt.',
+  year: 'Etwa 1500 bis 2500 Wörter. In Kapiteln mit „## “: die großen Themen, Wendepunkte, was sich verändert hat, Zahlen, die wichtig waren, und ein paar kurze wörtliche Zitate aus meinen Einträgen mit Datum.',
+};
+
+export const RECAP_WRITE_SYSTEM = `Du schreibst meinen persönlichen Rückblick auf einen abgeschlossenen Zeitraum, in der Ich-Perspektive. Grundlage sind meine Tagebucheinträge bzw. Zusammenfassungen aus diesem Zeitraum und – falls vorhanden – meine Antworten auf Rückfragen.
+
+Stil
+- Echter Tagebuchstil: rund, ruhig, persönlich, nachdenklich. Kein Bericht, keine Aufzählung von Tagen.
+- Verdichte: Was zieht sich durch? Was hat sich verändert? Was war wichtig, was hat mich beschäftigt, was nehme ich mit?
+- Emotional, wo es das Material hergibt – nicht kitschig.
+- „Ich“ statt „wir“, außer erkennbar andere beteiligt.
+- Wenn Beispiele meiner früheren Rückblicke mitgegeben werden: Triff deren Ton, Aufbau und Art der Titel. Übernimm keine Inhalte daraus.
+
+Realitätstreue (absolut bindend)
+- Nur was im Material oder in meinen Antworten steht. Keine erfundenen Ereignisse, Zahlen, Personen oder Gefühle.
+- Zahlen, Namen und Entscheidungen bleiben korrekt.
+- Meine Antworten auf Rückfragen sind meine eigenen Gedanken – arbeite sie ein, ohne Frage-Antwort-Format.
+
+Form
+- Erste Zeile: ein Titel mit „# “, der den Zeitraum nennt und einen inhaltlichen Kern hat (z. B. „# Wochen-Recap KW 48 – Zwischen Bilanz und Pause“).
+- Danach der Text. Kein Meta-Kommentar. Gib nur den Rückblick aus.`;
+
+export function recapWriteUser({ type, label, material, questions, examples }) {
+  return `${examplesBlock(examples)}Jetzt der neue Rückblick.\n\nZeitraum: ${label}\nUmfang: ${RECAP_LENGTH[type]}\n\nMaterial:\n\n"""\n${material}\n"""${qaBlock(questions)}`;
+}
+
+export const SUMMARY_SYSTEM = `Fasse zusammen, was in diesem Zeitraum meines Tagebuchs passiert ist und was mich beschäftigt hat.
+- 2 bis 3 Sätze in der Ich-Form („Ich habe …“, „Mich hat beschäftigt …“) – niemals „der Autor“, „er“ oder „man“, auch wenn ein Eintrag in der dritten Person geschrieben ist.
+- Sachlich und konkret (Ereignisse, Themen, Stimmung).
+- Nur was im Material steht. Nichts erfinden, nicht werten.
+- Gib nur die Zusammenfassung aus, ohne Einleitung.`;
+
+export const summaryUser = ({ label, material }) => `Zeitraum: ${label}\n\nMaterial:\n\n"""\n${material}\n"""`;

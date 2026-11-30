@@ -8,6 +8,8 @@ import { SettingsView } from './ai.js';
 import { StatsView } from './stats.js';
 import { ChatView } from './chat.js';
 import { MapView } from './maps.js';
+import { ReviewView } from './periods.js';
+import { registerServiceWorker } from './push.js';
 
 const JOURNAL_COLORS = ['#4f5bd5', '#e0663a', '#2f9e74', '#c2477d', '#d19a1f', '#3a8fd9', '#8a5cd1', '#6b7280'];
 
@@ -35,7 +37,7 @@ function NavItem({ icon, label, count, active, onClick, color }) {
   </button>`;
 }
 
-const JOB_LABEL = { chat: 'Chat-Antwort', questions: 'Rückfragen', clarify: 'Verständnisfragen', write: 'Eintrag schreiben', embed: 'Gedächtnis' };
+const JOB_LABEL = { summary: 'Kurzfassung', chat: 'Chat-Antwort', questions: 'Rückfragen', clarify: 'Verständnisfragen', write: 'Eintrag schreiben', embed: 'Gedächtnis' };
 
 /** Zeigt laufende KI-Aufträge an – damit man sieht, dass etwas passiert. */
 function JobIndicator() {
@@ -96,6 +98,7 @@ function Sidebar({ route, meta, open, onClose, auth }) {
       <${NavItem} icon="image" label="Medien" count=${s.photos} active=${view === 'media'} onClick=${() => go('media')} />
       <${NavItem} icon="star" label="Markiert" count=${s.starred}
         active=${view === 'entries' && params.starred === '1'} onClick=${() => go('entries', { starred: 1 })} />
+      <${NavItem} icon="layers" label="Rückblicke" active=${view === 'review'} onClick=${() => go('review')} />
       <${NavItem} icon="map" label="Karte" active=${view === 'map'} onClick=${() => go('map')} />
       <${NavItem} icon="message" label="Chat" active=${view === 'chat'} onClick=${() => go('chat')} />
       <${NavItem} icon="chart" label="Statistik" active=${view === 'stats'} onClick=${() => go('stats')} />
@@ -153,6 +156,7 @@ function Shell({ auth }) {
   let main;
   if (route.view === 'calendar') main = html`<${CalendarView} route=${route} onMenu=${openNav} />`;
   else if (route.view === 'media') main = html`<${MediaView} onMenu=${openNav} />`;
+  else if (route.view === 'review') main = html`<${ReviewView} route=${route} onMenu=${openNav} />`;
   else if (route.view === 'map') main = html`<${MapView} key=${route.params.entry || 'map'} route=${route} onMenu=${openNav} />`;
   else if (route.view === 'chat') main = html`<${ChatView} route=${route} onMenu=${openNav} />`;
   else if (route.view === 'stats') main = html`<${StatsView} onMenu=${openNav} />`;
@@ -180,4 +184,5 @@ function App() {
   return html`<${Shell} auth=${auth} />`;
 }
 
+registerServiceWorker();
 render(html`<${App} />`, document.getElementById('app'));

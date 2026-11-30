@@ -4,6 +4,7 @@ import { registerHandler, enqueue, bus, liveState, publicJob, getJob } from './j
 import { streamChat, getSetting, warm } from './ollama.js';
 import { searchMemory, stripMedia } from './memory.js';
 import { startSession, addVersion } from './flow.js';
+import { notifySoon } from '../push.js';
 
 /**
  * Chat mit dem ganzen Tagebuch. Jede Nachricht ist ein Job (läuft auf dem Server weiter,
@@ -152,6 +153,8 @@ registerHandler('chat', async (ctx) => {
     .run(res.content.trim(), res.thinking || null, pending.id);
   db.prepare('UPDATE chats SET updated_at = ? WHERE id = ?').run(now(), chatId);
   emit(chatId);
+  notifySoon('chat', { title: getChat(chatId)?.title || 'Antwort im Chat', body: res.content.replace(/\s+/g, ' ').slice(0, 140),
+    url: `/#/chat?id=${chatId}`, tag: `chat-${chatId}` });
   return { stats: res.stats };
 });
 

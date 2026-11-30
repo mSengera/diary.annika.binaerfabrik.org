@@ -7,6 +7,7 @@ import { Icon, IconButton } from './ui.js';
 import { Editor } from './editor.js';
 import { AiSession, AiBanner, History, StyleToggle } from './ai.js';
 import { AI_STATUS } from './lib.js';
+import { DueRecaps } from './periods.js';
 
 const PAGE = 50;
 
@@ -153,6 +154,7 @@ function EntryCard({ entry, active, onClick, journal }) {
         ${journal && html`<span class="dot" style=${`--c:${journal.color}`}></span>`}
         <span>${timeOf(entry.created_at, entry.timezone)}</span>
         ${place && html`<span class="meta-sep">·</span><span class="truncate">${place}</span>`}
+        ${entry.kind === 'recap' && html`<span class="ai-badge tone-recap">Rückblick</span>`}
         ${AI_STATUS[entry.ai_status] && html`<span class="ai-badge tone-${AI_STATUS[entry.ai_status].tone}">${AI_STATUS[entry.ai_status].short}</span>`}
         ${entry.starred && html`<${Icon} name="star" size=${12} filled class="star" />`}
       </div>
@@ -211,6 +213,9 @@ function EntryView({ id, params, meta }) {
   return html`<article class="entry-detail">
     <div class="detail-toolbar">
       <button class="icon-btn mobile-only" aria-label="Zurück" onClick=${() => navigate('entries', filters)}><${Icon} name="left" /></button>
+      ${entry.kind === 'recap' && entry.period_key && html`<a class="journal-pill recap-pill" style="--c:var(--accent)"
+        href=${`#/review?type=${entry.period_key.split(':')[0]}&key=${entry.period_key.split(':')[1]}`}>
+        ${{ week: 'Wochenrückblick', month: 'Monatsrückblick', year: 'Jahresrückblick' }[entry.period_key.split(':')[0]]}</a>`}
       ${journal && meta.journals.length > 1 && html`<span class="journal-pill" style=${`--c:${journal.color}`}>${journal.name}</span>`}
       <div class="spacer"></div>
       <${IconButton} icon="star" label=${entry.starred ? 'Markierung entfernen' : 'Markieren'} active=${entry.starred} filled=${entry.starred} onClick=${toggleStar} class="star-btn" />
@@ -283,6 +288,7 @@ function Welcome({ meta, params }) {
         <div class="stat"><strong>${(s.days ?? 0).toLocaleString('de-DE')}</strong><span>Tage</span></div>
         <div class="stat"><strong>${(s.photos ?? 0).toLocaleString('de-DE')}</strong><span>Fotos</span></div>
       </div>
+      <${DueRecaps} />
       ${s.onthisday > 0 && html`<button class="onthisday-card" onClick=${() => navigate('entries', { onthisday: today_md() })}>
         <${Icon} name="history" size=${18} />
         <span><strong>An diesem Tag</strong> – ${s.onthisday === 1 ? '1 Erinnerung' : `${s.onthisday} Erinnerungen`} aus früheren Jahren</span>

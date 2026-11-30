@@ -238,10 +238,11 @@ export function MapView({ route, onMenu }) {
       div.querySelector('.map-popup-date').textContent = date;
       div.querySelector('strong').textContent = p.title || 'Ohne Titel';
       const place = (p.place || '').split(',')[0].trim(); // Day One speichert teils die ganze Adresse
-      div.querySelector('.map-popup-place').textContent = [place, p.locality && p.locality !== place ? p.locality : ''].filter(Boolean).join(', ') + (p.from_photo ? ' · Ort aus Foto' : '');
+      const photoNote = p.from_photo ? (p.photos > 1 ? ` · ${p.photos} Fotos hier` : ' · Ort aus Foto') : '';
+      div.querySelector('.map-popup-place').textContent = [place, p.locality && p.locality !== place ? p.locality : ''].filter(Boolean).join(', ') + photoNote;
       m.bindPopup(div, { maxWidth: 260, minWidth: 220 });
       cluster.addLayer(m);
-      if (p.id === focusId) focus = m;
+      if (p.id === focusId && !focus) focus = m; // eigener Ort des Eintrags kommt zuerst
     }
     cluster.addTo(map);
     layerRef.current = cluster;
@@ -253,12 +254,13 @@ export function MapView({ route, onMenu }) {
   }
 
   const places = new Set((points || []).map((p) => p.locality || p.place)).size;
+  const entryCount = new Set((points || []).map((p) => p.id)).size;
   return html`<section class="page map-page">
     <header class="pane-header page-header">
       <button class="icon-btn mobile-only" aria-label="Menü" onClick=${onMenu}><${Icon} name="menu" /></button>
       <div class="list-heading">
         <h2>Karte</h2>
-        <span class="muted small">${points ? `${points.length} Einträge an ${places} Orten` : 'lädt …'}</span>
+        <span class="muted small">${points ? `${entryCount} Einträge an ${places} Orten` : 'lädt …'}</span>
       </div>
       <div class="spacer"></div>
       <select class="select-sm" value=${year} onChange=${(e) => setYear(e.target.value)} aria-label="Jahr">

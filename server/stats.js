@@ -31,7 +31,7 @@ export function computeStats({ today, year }) {
     SELECT e.id, e.day, e.created_at, e.timezone, e.text, e.raw_text, e.tags, e.location, e.starred, e.extra,
       (SELECT count(*) FROM attachments a WHERE a.entry_id = e.id AND a.type = 'photo') AS photos,
       (SELECT count(*) FROM attachments a WHERE a.entry_id = e.id AND a.type = 'video') AS videos
-    FROM entries e ORDER BY e.created_at`).all();
+    FROM entries e WHERE e.kind = 'entry' ORDER BY e.created_at`).all();
 
   const totals = { entries: rows.length, words: 0, chars: 0, photos: 0, videos: 0, starred: 0, dictated_words: 0 };
   const days = new Map(); // day -> {entries, words}

@@ -50,9 +50,12 @@ Gespeicherte Chats (neu, umbenennen, löschen). Die KI durchsucht das ganze Tage
 
 Standort beim Schreiben (Browser), Ortssuche, Pin verschieben, GPS aus Foto-EXIF. Kartenansicht mit gruppierten Pins (Leaflet + OpenStreetMap), Filter nach Journal/Zeitraum. Ortsnamen über Nominatim via Server (mit Cache und eigener Kennung).
 
-## Phase 6 – Woche, Monat, Jahr & Rückblicke
+## Phase 6 – Woche, Monat, Jahr & Rückblicke ✅
 
 - Ansichten: Woche (Tage nebeneinander), Monat (Wochen mit Kurzfassung), Jahr (12 Monatskacheln).
 - Rückblicke mit Rückfragen über den Zeitraum (Veränderungen, rote Fäden, offene Vorsätze, Widersprüche). Umfang wächst mit dem Zeitraum.
 - Gestaffelt: Jahr aus Monaten, Monat aus Wochen. Fehlendes wird automatisch ohne Rückfragen erzeugt und als „automatisch“ markiert; später nachholbar.
 - Routine: Montag Vorwoche, am 1. Vormonat, Anfang Januar Vorjahr. Karte in der App, Rückfragen werden vorab im Hintergrund vorbereitet. Push-Benachrichtigungen, wenn die App auf dem Home-Bildschirm liegt.
+- Umgesetzt: Grenzen (Woche ≥ 3, Monat ≥ 10, Jahr ≥ 30 Einträge; nur Einträge ab 100 Wörtern zählen und fließen ein), Kurzfassungen im Hintergrund, Day-One-Recaps (KW/Monat im Titel) werden ihrem Zeitraum zugeordnet und dienen als Stilvorbild.
+- Push-Benachrichtigungen (Web Push, VAPID): Eintrag fertig, Rückfragen bereit, Chat-Antwort – einzeln abschaltbar. iPhone: HTTPS + „Zum Home-Bildschirm“.
+

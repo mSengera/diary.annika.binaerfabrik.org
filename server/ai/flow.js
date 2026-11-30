@@ -3,6 +3,8 @@ import { registerHandler, enqueue, bus, getJob, publicJob, liveState } from './j
 import { streamChat, getSetting, warm, loadedModels } from './ollama.js';
 import * as P from './prompts.js';
 import { relatedPast, embedEntry, stripMedia, entriesNeedingEmbedding, styleExamples } from './memory.js';
+import { recapContext } from './periods.js';
+import { notifySoon } from '../push.js';
 
 const now = () => new Date().toISOString();
 const parse = (v, fb) => { try { return v == null ? fb : JSON.parse(v); } catch { return fb; } };
@@ -188,6 +190,9 @@ export function advance(sessionId, { skipRest = false } = {}) {
   if (skipRest || s.status === 'clarifying') {
     setStatus(sessionId, 'writing');
     enqueue('write', { sessionId, entryId: s.entry_id });
+  } else if (s.status === 'answering' && s.source === 'recap') {
+    setStatus(sessionId, 'writing');
+    enqueue('write', { sessionId, entryId: s.entry_id });
   } else if (s.status === 'answering') {
     setStatus(sessionId, 'clarifying_pending');
     enqueue('clarify', { sessionId, entryId: s.entry_id });
@@ -220,11 +225,60 @@ export function warmFor(purpose) {
 // ---------------------------------------------------------------------------
 // Job-Handler
 // ---------------------------------------------------------------------------
+async function recapQuestions(ctx, s, entry, recap, model) {
+  const raw = s.raw_text;
+  await phaseForModel(ctx, model, 'Liest den Zeitraum…');
+  db.prepare('DELETE FROM ai_questions WHERE session_id = ? AND round = 1').run(s.id);
+  ctx.resetStream();
+  let seen = 0, accepted = 0;
+  const take = (objs) => {
+    while (seen < objs.length) {
+      const q = objs[seen++];
+      if (accepted >= 5 || !q?.question || !anchorOk(q.anchor, [raw])) continue;
+      const refs = (q.refs || []).map((d) => recap.refFor(String(d).slice(0, 10))).filter(Boolean);
+      insertQuestion(s.id, 1, accepted++, q, refs);
+      ctx.setPhase(`Formuliert Frage ${accepted + 1}…`);
+    }
+  };
+  const res = await streamChat({
+    model,
+    messages: [
+      { role: 'system', content: P.RECAP_QUESTIONS_SYSTEM },
+      { role: 'user', content: P.recapQuestionsUser({ label: `${recap.period.title} (${recap.period.label})`, material: raw }) },
+    ],
+    format: P.QUESTIONS_SCHEMA, think: false, options: { temperature: 0.5 }, signal: ctx.signal,
+    onChunk: (c) => {
+      if (!ctx.state.firstToken) ctx.setPhase('Formuliert Frage 1…');
+      ctx.onChunk(c);
+      take(completeObjects(ctx.state.content));
+    },
+  });
+  const data = parse(res.content, null);
+  if (data) take(data.questions || []);
+  if (accepted === 0) {
+    setStatus(s.id, 'writing');
+    enqueue('write', { sessionId: s.id, entryId: entry.id });
+  } else {
+    setStatus(s.id, 'answering');
+    notifyQuestions(s, entry, `${recap.period.title}: Rückfragen sind bereit`);
+  }
+  return { stats: res.stats };
+}
+
+function notifyQuestions(s, entry, title) {
+  const first = db.prepare('SELECT question FROM ai_questions WHERE session_id = ? ORDER BY round DESC, idx LIMIT 1').get(s.id);
+  notifySoon('questions', { title, body: first?.question || '', url: `/#/entries?id=${entry.id}&ai=1`, tag: `questions-${entry.id}` });
+}
+
 registerHandler('questions', async (ctx) => {
   const s = getSession(ctx.job.session_id);
   const entry = getEntry(s.entry_id);
   const model = getSetting('model_questions');
   db.prepare('UPDATE ai_jobs SET model = ? WHERE id = ?').run(model, ctx.job.id);
+  if (s.source === 'recap') {
+    const recap = recapContext(entry.id);
+    if (recap) return recapQuestions(ctx, s, entry, recap, model);
+  }
   const raw = stripMedia(s.raw_text);
 
   ctx.setPhase('Sucht Bezüge in früheren Einträgen…');
@@ -290,6 +344,7 @@ registerHandler('questions', async (ctx) => {
     enqueue('write', { sessionId: s.id, entryId: entry.id });
   } else {
     setStatus(s.id, 'answering');
+    notifyQuestions(s, entry, 'Rückfragen sind bereit');
   }
   return { stats: res.stats };
 });
@@ -323,7 +378,7 @@ registerHandler('clarify', async (ctx) => {
   const valid = (data.questions || []).filter((q) => q.question && anchorOk(q.anchor, sources)).slice(0, 3);
   valid.forEach((q, i) => insertQuestion(s.id, 2, i, { ...q, kind: 'verstaendnis' }));
 
-  if (valid.length) setStatus(s.id, 'clarifying');
+  if (valid.length) { setStatus(s.id, 'clarifying'); notifyQuestions(s, entry, 'Noch kurz ein paar Verständnisfragen'); }
   else {
     setStatus(s.id, 'writing');
     enqueue('write', { sessionId: s.id, entryId: entry.id });
@@ -346,18 +401,25 @@ registerHandler('write', async (ctx) => {
   db.prepare('UPDATE ai_jobs SET model = ? WHERE id = ?').run(model, ctx.job.id);
   const raw = stripMedia(s.raw_text);
   const questions = questionsOf(s.id);
+  const recap = s.source === 'recap' ? recapContext(entry.id) : null;
 
   ctx.setPhase('Sucht passende Stilvorbilder…');
-  const examples = await styleExamples({ entryId: entry.id, raw, signal: ctx.signal });
+  const examples = recap?.examples?.length ? recap.examples : await styleExamples({ entryId: entry.id, raw, signal: ctx.signal });
 
   await phaseForModel(ctx, model, 'Denkt nach…');
   ctx.resetStream();
-  const res = await streamChat({
-    model,
-    messages: [
+  const messages = recap
+    ? [
+      { role: 'system', content: P.RECAP_WRITE_SYSTEM },
+      { role: 'user', content: P.recapWriteUser({ type: recap.period.type, label: `${recap.period.title} (${recap.period.label})`, material: s.raw_text, questions, examples }) },
+    ]
+    : [
       { role: 'system', content: P.WRITE_SYSTEM },
       { role: 'user', content: P.writeUser({ day: entry.day, raw, questions, unclear: parse(s.unclear, []), corrections: corrections(), examples, fromChat: s.source === 'chat' }) },
-    ],
+    ];
+  const res = await streamChat({
+    model,
+    messages,
     think: true,
     options: { temperature: 0.5 },
     signal: ctx.signal,
@@ -372,7 +434,7 @@ registerHandler('write', async (ctx) => {
   if (text.length < 40) throw new Error('Das Modell hat keinen brauchbaren Text geliefert.');
 
   // Fotos & Medien aus Rohtext und bisherigem Eintrag bleiben erhalten
-  const media = [...new Set([...(s.raw_text.match(MEDIA_RE) || []), ...(entry.text.match(MEDIA_RE) || [])])];
+  const media = recap ? [] : [...new Set([...(s.raw_text.match(MEDIA_RE) || []), ...(entry.text.match(MEDIA_RE) || [])])];
   if (media.length) text += `\n\n${media.join('\n')}`;
 
   db.prepare('UPDATE entries SET text = ?, modified_at = ? WHERE id = ?').run(text, now(), entry.id);
@@ -382,6 +444,11 @@ registerHandler('write', async (ctx) => {
 
   addVersion(entry.id, 'ai', text, { model, prompt_version: P.PROMPT_VERSION, job_id: ctx.job.id, session_id: s.id });
   setStatus(s.id, 'done', { error: null });
+  const title = (text.split('\n').find((l) => l.trim()) || '').replace(/^#+\s*/, '').trim();
+  notifySoon('write', {
+    title: recap ? 'Dein Rückblick ist fertig' : 'Dein Eintrag ist fertig',
+    body: title || 'Tippen zum Lesen', url: `/#/entries?id=${entry.id}`, tag: `entry-${entry.id}`,
+  });
   enqueue('embed', { entryId: entry.id });
   bus.emit('entries', { type: 'changed', entryId: entry.id });
   return { stats: { ...res.stats, style_examples: examples.map(({ entry_id, day }) => ({ entry_id, day })) } };

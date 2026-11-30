@@ -8,6 +8,9 @@ import { authRouter, requireAuth } from './auth.js';
 import { aiRouter, startAi } from './ai/routes.js';
 import { chatRouter } from './ai/chat.js';
 import { geoRouter } from './geo.js';
+import { periodRouter } from './ai/periods.js';
+import { pushRouter } from './push.js';
+import sharp from 'sharp';
 import { trackManualEdit } from './ai/flow.js';
 import { enqueue } from './ai/jobs.js';
 import { computeStats } from './stats.js';
@@ -46,6 +49,22 @@ app.use('/vendor/leaflet', express.static(nm('leaflet/dist'), { maxAge: '30d' })
 app.use('/vendor/markercluster', express.static(nm('leaflet.markercluster/dist'), { maxAge: '30d' }));
 app.use('/vendor/fonts/inter', express.static(nm('@fontsource-variable/inter'), { maxAge: '30d' }));
 app.use('/vendor/fonts/serif', express.static(nm('@fontsource-variable/source-serif-4'), { maxAge: '30d' }));
+// App-Icons als PNG (für iPhone-Home-Bildschirm und Benachrichtigungen), aus icon.svg erzeugt
+const iconCache = new Map();
+app.get(['/icon-:size.png', '/apple-touch-icon.png'], async (req, res) => {
+  const size = req.params.size ? Math.min(1024, Math.max(32, Number(req.params.size) || 192)) : 180;
+  if (!iconCache.has(size)) {
+    const svg = fs.readFileSync(path.join(ROOT, 'public/icon.svg'));
+    // Vollflächig mit Hintergrund (iOS rundet selbst ab, transparente Ecken würden schwarz)
+    const inner = await sharp(svg, { density: 512 }).resize(Math.round(size * 0.86)).png().toBuffer();
+    iconCache.set(size, await sharp({ create: { width: size, height: size, channels: 4, background: '#4f5bd5' } })
+      .composite([{ input: inner, gravity: 'center' }]).png().toBuffer());
+  }
+  res.type('image/png').set('Cache-Control', 'public, max-age=604800').send(iconCache.get(size));
+});
+app.get('/sw.js', (req, res) => {
+  res.set('Cache-Control', 'no-cache').set('Service-Worker-Allowed', '/').sendFile(path.join(ROOT, 'public/sw.js'));
+});
 app.use(express.static(path.join(ROOT, 'public'), { maxAge: 0 }));
 
 // ---------------------------------------------------------------------------
@@ -56,6 +75,8 @@ app.use(['/api', '/media'], requireAuth);
 app.use('/api', aiRouter);
 app.use('/api', chatRouter);
 app.use('/api', geoRouter);
+app.use('/api', periodRouter);
+app.use('/api', pushRouter);
 
 // ---------------------------------------------------------------------------
 // Helfer
@@ -98,6 +119,7 @@ function entryOut(r) {
     location: parse(r.location),
     weather: parse(r.weather),
     has_raw: r.raw_text != null,
+    kind: r.kind || 'entry', period_key: r.period_key || null,
     ...(r.cover !== undefined ? { cover: r.cover, photo_count: r.photo_count, ai_status: r.ai_status } : {}),
   };
 }
@@ -227,7 +249,7 @@ app.get('/api/entries', (req, res) => {
   const { sql, p } = entryFilters(req.query);
   const rows = db.prepare(`
     SELECT e.id, e.journal_id, e.created_at, e.modified_at, e.timezone, e.day, substr(e.text, 1, 800) AS text,
-           CASE WHEN e.raw_text IS NULL THEN NULL ELSE 1 END AS raw_text,
+           CASE WHEN e.raw_text IS NULL THEN NULL ELSE 1 END AS raw_text, e.kind, e.period_key,
            e.starred, e.tags, e.location, e.weather, ${COVER_SQL}
     FROM entries e ${sql}
     ORDER BY e.created_at DESC LIMIT ? OFFSET ?`).all(...p, limit, offset);

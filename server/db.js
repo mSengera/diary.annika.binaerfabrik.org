@@ -209,3 +209,30 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 `);
+
+// Rückblicke: Einträge mit kind = 'recap' gehören zu einem Zeitraum (week | month | year)
+if (!hasColumn('entries', 'kind')) db.exec("ALTER TABLE entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'entry'");
+if (!hasColumn('entries', 'period_type')) db.exec('ALTER TABLE entries ADD COLUMN period_type TEXT');
+if (!hasColumn('entries', 'period_key')) db.exec('ALTER TABLE entries ADD COLUMN period_key TEXT');
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_entries_period ON entries(period_key);
+  CREATE TABLE IF NOT EXISTS period_summaries (
+    key         TEXT PRIMARY KEY,          -- week:2026-11-23 | month:2026-11 | year:2026
+    text        TEXT NOT NULL,
+    source_hash TEXT NOT NULL,
+    model       TEXT,
+    created_at  TEXT NOT NULL
+  );
+`);
+
+// Push-Benachrichtigungen
+db.exec(`
+  CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint    TEXT PRIMARY KEY,
+    keys        TEXT NOT NULL,
+    user_agent  TEXT,
+    created_at  TEXT NOT NULL,
+    last_ok_at  TEXT,
+    failures    INTEGER NOT NULL DEFAULT 0
+  );
+`);

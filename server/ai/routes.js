@@ -3,6 +3,7 @@ import { db } from '../db.js';
 import { bus, publicJob, kick, recoverJobs } from './jobs.js';
 import { allSettings, saveSettings, listModels } from './ollama.js';
 import { stylePool } from './memory.js';
+import { schedulePeriods } from './periods.js';
 import {
   startSession, saveAnswer, saveUnclear, advance, regenerate, retry, warmFor, sessionState,
   latestSession, questionsOf, publicSession, addVersion, scheduleBackground,
@@ -146,5 +147,6 @@ aiRouter.post('/entries/:id/versions/:vid/restore', (req, res) => {
 export function startAi() {
   recoverJobs();
   scheduleBackground();
+  schedulePeriods();
   kick();
 }

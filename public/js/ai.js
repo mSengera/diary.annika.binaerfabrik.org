@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { html, api, bus, navigate, filtersOf, renderMarkdown, dayLabel, fmt } from './lib.js';
 import { Icon } from './ui.js';
+import { PushSettings } from './push.js';
 
 const KIND = {
   pruefen: { label: 'Prüfen', color: '#d19a1f' },
@@ -570,6 +571,30 @@ export function SettingsView({ onMenu }) {
         <small class="muted">Mit Denkphase – darf länger dauern.</small></label>
       <label class="field"><span>Gedächtnis (Bezüge zu früheren Einträgen)</span>${modelSelect('model_embed', isEmbed)}
         <small class="muted">Nach einem Wechsel wird das Gedächtnis neu aufgebaut.</small></label>
+      <label class="field"><span>Chat</span>${modelSelect('model_chat', (m) => !isEmbed(m))}</label>
+      <label class="field"><span>Kurzfassungen für Woche/Monat/Jahr</span>${modelSelect('model_summary', (m) => !isEmbed(m))}
+        <small class="muted">Viele kurze Texte im Hintergrund – ein schnelles Modell reicht.</small></label>
+
+      <h3>Rückblicke</h3>
+      <label class="field field-check"><input type="checkbox" checked=${settings.recap_routine !== '0'}
+        onChange=${(e) => set('recap_routine', e.target.checked ? '1' : '0')} />
+        <span>Routine: Rückfragen für die Vorwoche (montags), den Vormonat (am 1.) und das Vorjahr (Januar) vorbereiten</span></label>
+      <div class="field"><span>Mindestanzahl Einträge</span>
+        <div class="inline-field">
+          <label>Woche <input class="input" type="number" min="1" value=${settings.recap_min_week} onInput=${(e) => set('recap_min_week', e.target.value)} /></label>
+          <label>Monat <input class="input" type="number" min="1" value=${settings.recap_min_month} onInput=${(e) => set('recap_min_month', e.target.value)} /></label>
+          <label>Jahr <input class="input" type="number" min="1" value=${settings.recap_min_year} onInput=${(e) => set('recap_min_year', e.target.value)} /></label>
+        </div>
+        <div class="inline-field">
+          <label>Einträge zählen ab <input class="input" type="number" min="0" value=${settings.recap_min_words} onInput=${(e) => set('recap_min_words', e.target.value)} /> Wörtern</label>
+        </div>
+        <small class="muted">Kürzere Einträge fließen nicht in Kurzfassungen und Rückblicke ein.</small>
+      </div>
+
+      <h3>Benachrichtigungen</h3>
+      <${PushSettings} settings=${settings} set=${set} />
+
+      <h3>Abschließen</h3>
       <label class="field"><span>Offene Rückfragen automatisch abschließen nach</span>
         <div class="inline-field"><input class="input" type="number" min="0" max="60" value=${settings.auto_finish_days}
           onInput=${(e) => set('auto_finish_days', e.target.value)} /> <span>Tagen</span></div>

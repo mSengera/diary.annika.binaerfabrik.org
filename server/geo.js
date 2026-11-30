@@ -78,27 +78,63 @@ geoRouter.get('/geo/reverse', async (req, res) => {
   }
 });
 
-/** Alle Orte für die Karte: Ort des Eintrags, sonst Ort des ersten Fotos. */
+/** Entfernung zweier Orte in Metern (Haversine). */
+function distance(a, b) {
+  const rad = Math.PI / 180;
+  const dLat = (b.latitude - a.latitude) * rad, dLon = (b.longitude - a.longitude) * rad;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(x));
+}
+
+/** Fotos, die näher beieinander liegen, teilen sich einen Pin. */
+const SAME_PLACE_M = 300;
+
+/**
+ * Alle Orte für die Karte. Ein Eintrag kann mehrere Pins haben: einen für den
+ * eigenen Ort und einen für jeden Ort, an dem seine Fotos entstanden sind.
+ * Jeder Pin zeigt ein Foto, das auch wirklich dort aufgenommen wurde.
+ */
 geoRouter.get('/map', (req, res) => {
   const where = [];
   const p = [];
   if (req.query.year) { where.push('substr(e.day, 1, 4) = ?'); p.push(String(req.query.year)); }
   if (req.query.journal) { where.push('e.journal_id = ?'); p.push(String(req.query.journal)); }
-  const rows = db.prepare(`
-    SELECT e.id, e.day, e.text, e.location,
-      (SELECT a.location FROM attachments a WHERE a.entry_id = e.id AND a.location IS NOT NULL ORDER BY a.sort LIMIT 1) AS photo_location,
-      (SELECT a.id FROM attachments a WHERE a.entry_id = e.id AND a.type = 'photo' ORDER BY a.sort LIMIT 1) AS cover
-    FROM entries e ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`).all(...p);
+  const rows = db.prepare(`SELECT e.id, e.day, e.text, e.location FROM entries e
+    ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`).all(...p);
+  const photosOf = db.prepare(`SELECT id, location FROM attachments
+    WHERE entry_id = ? AND type = 'photo' ORDER BY sort`);
+  const valid = (l) => l?.latitude != null && l?.longitude != null;
   const out = [];
   for (const r of rows) {
     const own = r.location ? JSON.parse(r.location) : null;
-    const loc = own?.latitude != null ? own : (r.photo_location ? JSON.parse(r.photo_location) : null);
-    if (loc?.latitude == null || loc?.longitude == null) continue;
+    const photos = photosOf.all(r.id).map((a) => ({ id: a.id, loc: a.location ? JSON.parse(a.location) : null }));
+    const located = photos.filter((a) => valid(a.loc));
+    if (!valid(own) && !located.length) continue;
     const title = (r.text || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).find(Boolean) || '';
-    out.push({
-      id: r.id, day: r.day, title: title.slice(0, 90), cover: r.cover, from_photo: !own,
-      lat: loc.latitude, lon: loc.longitude,
-      place: loc.placeName || loc.localityName || '', locality: loc.localityName || '', country: loc.country || '',
+
+    // Fotos nach Ort gruppieren; Fotos am Ort des Eintrags gehören zu dessen Pin
+    const groups = [];
+    const ownGroup = valid(own) ? { loc: own, photos: [], own: true } : null;
+    for (const a of located) {
+      if (ownGroup && distance(own, a.loc) <= SAME_PLACE_M) { ownGroup.photos.push(a); continue; }
+      const g = groups.find((x) => distance(x.loc, a.loc) <= SAME_PLACE_M);
+      if (g) g.photos.push(a); else groups.push({ loc: a.loc, photos: [a], own: false });
+    }
+    if (ownGroup) {
+      // Kein Foto vom Ort des Eintrags? Dann ein Foto ohne Ortsangabe, aber keins von woanders.
+      if (!ownGroup.photos.length) {
+        const unplaced = photos.find((a) => !valid(a.loc));
+        if (unplaced) ownGroup.cover = unplaced.id;
+      }
+      groups.unshift(ownGroup);
+    }
+    groups.forEach((g, i) => {
+      out.push({
+        key: `${r.id}:${i}`, id: r.id, day: r.day, title: title.slice(0, 90),
+        cover: g.cover || g.photos[0]?.id || null, photos: g.photos.length, from_photo: !g.own,
+        lat: g.loc.latitude, lon: g.loc.longitude,
+        place: g.loc.placeName || g.loc.localityName || '', locality: g.loc.localityName || '', country: g.loc.country || '',
+      });
     });
   }
   res.json(out);

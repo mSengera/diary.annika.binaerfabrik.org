@@ -10,6 +10,9 @@ services:
       APP_PASSWORD: ${APP_PASSWORD:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Europe/Berlin}
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama.jana.binaerfabrik.org}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      NOMINATIM_EMAIL: ${NOMINATIM_EMAIL:-}
     volumes:
       - ./data:/data
       - ./import:/import:ro

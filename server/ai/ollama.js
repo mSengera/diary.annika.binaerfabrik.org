@@ -9,6 +9,15 @@ const DEFAULTS = {
   model_write: process.env.MODEL_WRITE || 'qwen3.8:27b-q8_0',
   model_embed: process.env.MODEL_EMBED || 'qwen3-embedding:8b',
   model_chat: process.env.MODEL_CHAT || 'qwen3.8:27b-q8_0',
+  model_summary: process.env.MODEL_SUMMARY || 'qwen3.6:35b',
+  recap_routine: '1',
+  recap_min_week: '3',
+  recap_min_month: '10',
+  recap_min_year: '30',
+  recap_min_words: '100',
+  notify_write: '1',
+  notify_questions: '1',
+  notify_chat: '0',
   auto_finish_days: '3',
 };
 
