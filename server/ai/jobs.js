@@ -9,7 +9,7 @@ import { db, newId } from '../db.js';
 export const bus = new EventEmitter();
 bus.setMaxListeners(200);
 
-const PRIORITY = { questions: 0, clarify: 0, write: 1, embed: 2 };
+const PRIORITY = { chat: 0, questions: 0, clarify: 0, write: 1, embed: 2 };
 const MAX_ATTEMPTS = 3;
 const STALL_BEFORE_FIRST_TOKEN_MS = 180_000; // Laden + Einlesen kann dauern
 const STALL_AFTER_FIRST_TOKEN_MS = 45_000;
@@ -71,6 +71,7 @@ async function run(job) {
   const handler = handlers[job.type];
   const emit = (payload) => {
     if (job.session_id) bus.emit(`session:${job.session_id}`, payload);
+    if (job.type === 'chat' && job.entry_id) bus.emit(`chat:${job.entry_id}`, payload);
     bus.emit('jobs', { jobId: job.id, ...payload });
   };
 

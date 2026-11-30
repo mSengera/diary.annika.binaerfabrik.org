@@ -165,3 +165,47 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 `);
+
+// Herkunft & Zusatzdaten (Import aus Day One / Open WebUI)
+if (!hasColumn('entries', 'source')) db.exec("ALTER TABLE entries ADD COLUMN source TEXT NOT NULL DEFAULT 'app'");
+if (!hasColumn('entries', 'extra')) db.exec('ALTER TABLE entries ADD COLUMN extra TEXT');
+if (!hasColumn('ai_sessions', 'source')) db.exec("ALTER TABLE ai_sessions ADD COLUMN source TEXT NOT NULL DEFAULT 'app'");
+if (!hasColumn('ai_sessions', 'transcript')) db.exec('ALTER TABLE ai_sessions ADD COLUMN transcript TEXT');
+// Stilvorbild: NULL = automatisch, 1 = immer als Vorbild nutzen, 0 = nie
+if (!hasColumn('entries', 'style')) db.exec('ALTER TABLE entries ADD COLUMN style INTEGER');
+
+// Chat mit dem Tagebuch
+db.exec(`
+  CREATE TABLE IF NOT EXISTS chats (
+    id          TEXT PRIMARY KEY,
+    title       TEXT NOT NULL,
+    entry_id    TEXT,                      -- daraus erzeugter Eintrag
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS chat_messages (
+    id          TEXT PRIMARY KEY,
+    chat_id     TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    role        TEXT NOT NULL,             -- user | assistant
+    content     TEXT NOT NULL DEFAULT '',
+    thinking    TEXT,
+    sources     TEXT NOT NULL DEFAULT '[]',-- [{entry_id, day, title, reason}]
+    status      TEXT NOT NULL DEFAULT 'done', -- pending | done | error
+    model       TEXT,
+    job_id      TEXT,
+    error       TEXT,
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_chat_messages ON chat_messages(chat_id, created_at);
+`);
+
+// Orte: GPS der Fotos (aus Day One oder EXIF) und Cache für Ortsnamen
+if (!hasColumn('attachments', 'location')) db.exec('ALTER TABLE attachments ADD COLUMN location TEXT');
+if (!hasColumn('attachments', 'taken_at')) db.exec('ALTER TABLE attachments ADD COLUMN taken_at TEXT');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS geocache (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+`);

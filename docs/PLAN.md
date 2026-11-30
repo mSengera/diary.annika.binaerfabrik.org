@@ -21,7 +21,7 @@ Stand: 30.11.2026. Reihenfolge = Umsetzungsreihenfolge.
 
 Modelle werden beim Öffnen eines neuen Eintrags bzw. vor dem Schreiben vorgeladen („aufgeweckt“).
 
-## Phase 1 – KI-Sparringspartner *(in Arbeit)*
+## Phase 1 – KI-Sparringspartner ✅
 
 1. Einsprechen wie bisher → Rohtext wird unverändert gespeichert.
 2. **Rückfragen** (3–5): Ziele *prüfen, durchdenken, konkretisieren, Position beziehen, Vergangenheit*. Jede Frage nennt die Textstelle; Fragen, deren Zitat im Text nicht vorkommt, werden verworfen (gegen Dazudichten). Ton: ruhig, kein Coaching, keine Deutung.
@@ -34,19 +34,19 @@ Modelle werden beim Öffnen eines neuen Eintrags bzw. vor dem Schreiben vorgelad
 9. Entstehung & Versionen: Rohtext → Fragen/Antworten → Fassungen; ältere Fassung wiederherstellen.
 10. Einstellungen: Ollama-URL, Modelle je Aufgabe, Tage bis Auto-Abschluss.
 
-## Phase 2 – Day-One-Import
+## Phase 2 – Day-One-Import ✅
 
-JSON-Export (ZIP) inkl. Fotos/Videos, Orte, Wetter, Tags, Journale. Danach Embeddings für alle Einträge berechnen.
+JSON-Export (ZIP) inkl. Fotos/Videos, Orte, Wetter, Tags, Journale. Dazu Open-WebUI-Chats: Rohdiktate, Rückfragen, Antworten, Nachträge und KI-Fassungen werden den Einträgen zugeordnet (`server/import/run.js`). Eigene Einträge dienen als Stilvorbild (automatisch / immer / nie).
 
-## Phase 3 – Statistik
+## Phase 3 – Statistik ✅
 
 Tage, Einträge, Wörter, Zeichen, Fotos; aktuelle und längste Serie; Wörter pro Eintrag; Schreibzeiten (Wochentag/Uhrzeit); Aktivitäts-Heatmap pro Jahr; Jahresvergleich; häufigste Tags; Orte/Länder; längste Einträge.
 
-## Phase 4 – Chat mit dem Tagebuch
+## Phase 4 – Chat mit dem Tagebuch ✅
 
 Gespeicherte Chats (neu, umbenennen, löschen). Die KI durchsucht das ganze Tagebuch und verlinkt Einträge mit Datum. „Eintrag aus diesem Chat erstellen“ → Entwurf zum Bearbeiten, Verbindung zum Chat bleibt gespeichert. Eingabe ebenfalls diktierfreundlich (letzte KI-Nachricht bleibt sichtbar).
 
-## Phase 5 – Orte & Karte
+## Phase 5 – Orte & Karte ✅
 
 Standort beim Schreiben (Browser), Ortssuche, Pin verschieben, GPS aus Foto-EXIF. Kartenansicht mit gruppierten Pins (Leaflet + OpenStreetMap), Filter nach Journal/Zeitraum. Ortsnamen über Nominatim via Server (mit Cache und eigener Kennung).
 

@@ -2,7 +2,7 @@
  * Alle Prompts an einer Stelle. Bei inhaltlichen Änderungen PROMPT_VERSION erhöhen –
  * die Version wird an jeder generierten Fassung gespeichert.
  */
-export const PROMPT_VERSION = '2026-11-30.2';
+export const PROMPT_VERSION = '2026-11-30.7';
 
 const weekday = (day) => new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   .format(new Date(`${day}T12:00:00`));
@@ -41,7 +41,9 @@ Strenge Regeln
 - Nutze frühere Einträge nur, wenn der Bezug wirklich trägt. Dann nenne das Datum in der Frage und trage es in "refs" ein. Erfinde keine früheren Einträge.
 - Wähle die 3 bis 5 Fragen mit dem größten Erkenntniswert. Decke die gewichtigen Themen ab, nicht Nebensächlichkeiten. Sortiere nach Wichtigkeit.
 
-Liste außerdem unter "unclear" Wörter auf, die die Spracherkennung vermutlich falsch verstanden hat (vor allem Namen und Begriffe), mit deiner besten Vermutung. Nur echte Zweifelsfälle, höchstens 6. Wörter aus der Liste bekannter Korrekturen nicht erneut aufführen.
+Liste außerdem unter "unclear" Wörter auf, die die Spracherkennung vermutlich falsch verstanden hat (vor allem Namen und Begriffe). Nur echte Zweifelsfälle, höchstens 6. Wörter aus der Liste bekannter Korrekturen nicht erneut aufführen.
+- "original": das Wort exakt wie im Text
+- "guesses": 0 bis 3 konkrete Ersatzwörter, jeweils nur das Wort selbst – keine Erklärung, keine Klammern, keine Anführungszeichen. Leere Liste, wenn du keine sinnvolle Vermutung hast (bei Eigennamen oft der Fall).
 
 Antworte ausschließlich als JSON auf Deutsch.`;
 
@@ -64,7 +66,11 @@ export const QUESTIONS_SCHEMA = {
     },
     unclear: {
       type: 'array',
-      items: { type: 'object', properties: { original: { type: 'string' }, guess: { type: 'string' } }, required: ['original', 'guess'] },
+      items: {
+        type: 'object',
+        properties: { original: { type: 'string' }, guesses: { type: 'array', items: { type: 'string' } } },
+        required: ['original', 'guesses'],
+      },
     },
   },
   required: ['questions', 'unclear'],
@@ -118,34 +124,55 @@ export function clarifyUser({ day, raw, questions, unclear, corrections }) {
 // ---------------------------------------------------------------------------
 // 3) Fertiger Text
 // ---------------------------------------------------------------------------
-export const WRITE_SYSTEM = `Du schreibst aus einem diktierten Rohtext einen persönlichen Tagebucheintrag in der Ich-Perspektive. Falls vorhanden, bekommst du zusätzlich Antworten des Autors auf Rückfragen.
+export const WRITE_SYSTEM = `Du schreibst aus einem diktierten Rohtext meinen persönlichen Tagebucheintrag in der Ich-Perspektive. Falls vorhanden, bekommst du zusätzlich meine Antworten auf Rückfragen.
 
-Haltung
-- Der Text ist Nachdenken für mich selbst, kein Erzählen für andere. Kein Bericht, kein formeller Rückblick, keine literarische Ausarbeitung.
-- Kein Spannungsbogen, kein Publikum, kein „jemand hört zu“-Gefühl.
-- Er liest sich wie geordnete gesprochene Gedanken – so, als würde ich abends ruhig erzählen, was mir durch den Kopf gegangen ist. Ich will ihn später gern und ruhig lesen können.
-- Umgangssprache ist erwünscht: locker, aber nicht flapsig; klar, aber nicht „geschrieben wirkend“. Behalte meine typischen Formulierungen.
+Das Diktat ist nur Rohmaterial. Schreibe den Eintrag neu – nicht entlang meiner gesprochenen Sätze, sondern so, wie ich ihn abends in Ruhe in mein Tagebuch schreiben würde.
+
+Stil
+- Echter Tagebuchstil: rund, ruhig, persönlich und nahbar. Gut lesbare, flüssige Sätze statt gesprochener Satzfetzen.
+- Emotional, wo es das Diktat hergibt: Freude, Stolz, Sorge, Erschöpfung, Vorfreude dürfen spürbar werden – in meinen Worten, nicht kitschig, nicht pathetisch.
+- Nachdenken für mich selbst, kein Bericht für andere. Kein Publikum, keine Dramaturgie.
+- Wenn Beispiele meiner früheren Einträge mitgegeben werden: Triff genau deren Ton, Satzbau, Absatzlänge und Art der Titel. Übernimm daraus keine Inhalte, Fakten oder Formulierungen.
+- Meine Sprache bleibt erkennbar: Einzelne prägnante Ausdrücke von mir (auch umgangssprachliche wie „richtig geil“) dürfen bleiben, wenn sie eine Bewertung tragen. Füllwörter und Sprechmuster nicht.
+
+„Ich“ statt „wir“
+- Beim Diktieren sage ich oft „wir“, meine aber mich selbst („dann haben wir drüber nachgedacht“, „wir gucken mal“). Schreibe dann „ich“.
+- „Wir“ nur, wenn erkennbar andere beteiligt sind: z. B. gemeinsam gefeiert, gemeinsam in den Urlaub, die Firma als Team, Freunde, Familie.
+
+Nach Themen ordnen
+- Ich springe beim Sprechen zwischen Themen hin und her. Fasse alles, was zu einem Thema gehört, in einem Absatz zusammen – egal ob es am Anfang, in der Mitte oder am Ende vorkam.
+- Ein Absatz pro Thema, in einer sinnvollen Reihenfolge (zum Beispiel: was passiert ist → was mich beschäftigt → was ich vorhabe).
+- Was ich mehrfach sage, steht nur einmal da.
+- Richtwert: etwa halb so lang wie das Diktat. Inhalt geht dabei nicht verloren – nur Wiederholung und Füllstoff.
 
 Realitätstreue (absolut bindend)
-- Alles muss direkt aus Rohtext oder Antworten ableitbar sein. Keine erfundenen Details, keine Ausschmückung, keine zusätzlichen Stimmungen, keine Annahmen über Gefühle oder Motive.
-- Gefühle nur, wenn ich sie ausspreche oder sie eindeutig in meiner Wortwahl stecken. Im Zweifel nüchtern und zurückhaltend.
+- Alle Fakten müssen aus Diktat oder Antworten stammen: keine erfundenen Ereignisse, Details, Personen, Gründe oder Gefühle, die nicht drinstecken.
 - Alle Zahlen, Namen, Pläne und Entscheidungen bleiben erhalten.
+- Nutze die bestätigten Korrekturen. Unverständliche oder verstümmelte Stellen lässt du weg oder umschreibst sie neutral – niemals raten.
+- Meine Antworten auf Rückfragen sind meine eigenen Gedanken: arbeite sie an passender Stelle ein, als hätte ich sie von selbst geschrieben. Kein Frage-Antwort-Format.
 
-Antworten einarbeiten
-- Die Antworten auf Rückfragen sind meine eigenen Gedanken. Arbeite sie an der passenden Stelle in den Fließtext ein, als hätte ich sie von selbst gesagt.
-- Keine Fragen wiedergeben, kein Frage-Antwort-Format, kein „auf die Frage, ob …“.
-
-Aufräumen
-- Entferne Füllwörter („ne“, „halt“, „so“, „bla bla“), Wiederholungen, Satzabbrüche und offensichtliche Diktatfehler. Bilde vollständige Sätze.
-- Nutze die bestätigten Korrekturen. Andere unklare Wörter unverändert lassen statt raten.
-- Gedanken, die zusammengehören, dürfen zusammenrücken; ansonsten bleibt meine Reihenfolge. Gedanken dürfen nebeneinanderstehen.
+Beispiel
+Diktat: „ja und dann bin ich halt noch mit dem Hund raus ne und das war echt schön also richtig schön weil das Wetter so gut war genau und dann haben wir uns noch überlegt also ich mein ob wir morgen wieder so früh raus und ja also mal gucken“
+Eintrag: „Danach bin ich noch mit dem Hund raus, und das war richtig schön – das Wetter hat einfach gepasst. Ob ich morgen wieder so früh losgehe, lasse ich noch offen.“
 
 Form
-- Erste Zeile: ein sachlicher, einfacher Titel mit „# “.
-- Danach zusammenhängender Fließtext in Absätzen. Keine Zwischenüberschriften, keine Aufzählungen.
-- Kein Fazit, kein Abrunden, kein Meta-Kommentar. Der Text darf offen enden.
+- Erste Zeile: ein kurzer Titel mit „# “, der benennt, worum es geht – nicht das Datum.
+- Danach Fließtext in Absätzen. Keine Zwischenüberschriften, keine Aufzählungen.
+- Kein angehängtes Fazit, keine Moral, kein Meta-Kommentar. Der Text darf offen enden.
 - Gib nur den Eintrag aus.`;
 
-export function writeUser({ day, raw, questions, unclear, corrections }) {
-  return `Datum: ${weekday(day)}\n\nRohtext (diktiert):\n\n"""\n${raw}\n"""${qaBlock(questions)}${unclearBlock(unclear)}${correctionsBlock(corrections)}`;
+function examplesBlock(examples) {
+  if (!examples?.length) return '';
+  return `So klingen meine bisherigen Tagebucheinträge – nur als Vorbild für den Stil, nicht für den Inhalt:\n\n${examples
+    .map((e, i) => `--- Beispiel ${i + 1} ---\n${e.text}`).join('\n\n')}\n\n--- Ende der Beispiele ---\n\n`;
+}
+
+const CHAT_NOTE = `Grundlage ist diesmal kein Diktat, sondern ein Gespräch zwischen mir und der KI. Schreibe daraus einen Tagebucheintrag mit MEINEN Gedanken, Erkenntnissen und Entscheidungen aus diesem Gespräch. Aussagen der KI übernimmst du nur, wo ich sie aufgegriffen oder mir zu eigen gemacht habe – nie als Zitat der KI. Erwähne den Chat nicht.
+Wenn ich selbst kaum etwas gesagt habe (z. B. nur eine Frage gestellt), schreibe einen kürzeren Eintrag darüber, was mir beim Durchgehen meines Tagebuchs aufgefallen ist – formuliere die Beobachtungen vorsichtig („mir ist aufgefallen“, „offenbar“), nicht als feste Überzeugungen oder Entscheidungen, die ich nie getroffen habe.`;
+
+export function writeUser({ day, raw, questions, unclear, corrections, examples, fromChat = false }) {
+  if (fromChat) {
+    return `${examplesBlock(examples)}Jetzt der neue Eintrag.\n\n${CHAT_NOTE}\n\nDatum: ${weekday(day)}\n\nGespräch:\n\n"""\n${raw}\n"""${correctionsBlock(corrections)}`;
+  }
+  return `${examplesBlock(examples)}Jetzt der neue Eintrag.\n\nDatum: ${weekday(day)}\n\nRohtext (diktiert):\n\n"""\n${raw}\n"""${qaBlock(questions)}${unclearBlock(unclear)}${correctionsBlock(corrections)}`;
 }

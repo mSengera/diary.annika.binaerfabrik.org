@@ -2,6 +2,7 @@ import express from 'express';
 import { db } from '../db.js';
 import { bus, publicJob, kick, recoverJobs } from './jobs.js';
 import { allSettings, saveSettings, listModels } from './ollama.js';
+import { stylePool } from './memory.js';
 import {
   startSession, saveAnswer, saveUnclear, advance, regenerate, retry, warmFor, sessionState,
   latestSession, questionsOf, publicSession, addVersion, scheduleBackground,
@@ -102,6 +103,20 @@ aiRouter.get('/ai/jobs/:id/trace', (req, res) => {
   const job = db.prepare('SELECT id, type, model, thinking, output, stats, error FROM ai_jobs WHERE id = ?').get(req.params.id);
   if (!job) return res.status(404).json({ error: 'Nicht gefunden' });
   res.json({ ...job, stats: parse(job.stats, null) });
+});
+
+// --- Stilvorbild -------------------------------------------------------------
+aiRouter.put('/entries/:id/style', (req, res) => {
+  const v = req.body?.style;
+  const style = v === 1 || v === true ? 1 : v === 0 || v === false ? 0 : null;
+  const r = db.prepare('UPDATE entries SET style = ? WHERE id = ?').run(style, req.params.id);
+  if (!r.changes) return res.status(404).json({ error: 'Nicht gefunden' });
+  res.json({ style, auto: stylePool().some((p) => p.id === req.params.id) });
+});
+aiRouter.get('/entries/:id/style', (req, res) => {
+  const e = db.prepare('SELECT style FROM entries WHERE id = ?').get(req.params.id);
+  if (!e) return res.status(404).json({ error: 'Nicht gefunden' });
+  res.json({ style: e.style, auto: stylePool().some((p) => p.id === req.params.id) });
 });
 
 // --- Entstehung & Versionen -------------------------------------------------

@@ -6,8 +6,11 @@ import path from 'node:path';
 import { db, newId, defaultJournalId, MEDIA_DIR, TMP_DIR } from './db.js';
 import { authRouter, requireAuth } from './auth.js';
 import { aiRouter, startAi } from './ai/routes.js';
+import { chatRouter } from './ai/chat.js';
+import { geoRouter } from './geo.js';
 import { trackManualEdit } from './ai/flow.js';
 import { enqueue } from './ai/jobs.js';
+import { computeStats } from './stats.js';
 import {
   storeFile, getAttachment, publicAttachment, ensureVariant, removeAttachmentFiles, kindOf,
 } from './media.js';
@@ -39,6 +42,8 @@ app.get('/vendor/:file', (req, res, next) => {
   if (!file) return next();
   res.type('application/javascript').sendFile(nm(file), { maxAge: '7d' });
 });
+app.use('/vendor/leaflet', express.static(nm('leaflet/dist'), { maxAge: '30d' }));
+app.use('/vendor/markercluster', express.static(nm('leaflet.markercluster/dist'), { maxAge: '30d' }));
 app.use('/vendor/fonts/inter', express.static(nm('@fontsource-variable/inter'), { maxAge: '30d' }));
 app.use('/vendor/fonts/serif', express.static(nm('@fontsource-variable/source-serif-4'), { maxAge: '30d' }));
 app.use(express.static(path.join(ROOT, 'public'), { maxAge: 0 }));
@@ -49,6 +54,8 @@ app.use(express.static(path.join(ROOT, 'public'), { maxAge: 0 }));
 app.use('/api', authRouter);
 app.use(['/api', '/media'], requireAuth);
 app.use('/api', aiRouter);
+app.use('/api', chatRouter);
+app.use('/api', geoRouter);
 
 // ---------------------------------------------------------------------------
 // Helfer
@@ -198,6 +205,12 @@ app.get('/api/stats', (req, res) => {
       : 0,
     first_day: db.prepare('SELECT min(day) AS d FROM entries').get().d,
   });
+});
+
+app.get('/api/statistics', (req, res) => {
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(req.query.today || '') ? req.query.today : new Date().toISOString().slice(0, 10);
+  const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : today.slice(0, 4);
+  res.json(computeStats({ today, year }));
 });
 
 app.get('/api/years', (req, res) => {

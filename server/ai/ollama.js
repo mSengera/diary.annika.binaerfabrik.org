@@ -8,6 +8,7 @@ const DEFAULTS = {
   model_questions: process.env.MODEL_QUESTIONS || 'qwen3.8:27b-q8_0',
   model_write: process.env.MODEL_WRITE || 'qwen3.8:27b-q8_0',
   model_embed: process.env.MODEL_EMBED || 'qwen3-embedding:8b',
+  model_chat: process.env.MODEL_CHAT || 'qwen3.8:27b-q8_0',
   auto_finish_days: '3',
 };
 

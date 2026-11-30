@@ -2,7 +2,7 @@ import { db, newId } from '../db.js';
 import { registerHandler, enqueue, bus, getJob, publicJob, liveState } from './jobs.js';
 import { streamChat, getSetting, warm, loadedModels } from './ollama.js';
 import * as P from './prompts.js';
-import { relatedPast, embedEntry, stripMedia, entriesNeedingEmbedding } from './memory.js';
+import { relatedPast, embedEntry, stripMedia, entriesNeedingEmbedding, styleExamples } from './memory.js';
 
 const now = () => new Date().toISOString();
 const parse = (v, fb) => { try { return v == null ? fb : JSON.parse(v); } catch { return fb; } };
@@ -27,7 +27,7 @@ export function publicSession(s) {
   return {
     id: s.id, entry_id: s.entry_id, mode: s.mode, status: s.status, raw_text: s.raw_text,
     unclear: parse(s.unclear, []), context: parse(s.context, []), auto_finished: !!s.auto_finished,
-    error: s.error, created_at: s.created_at, updated_at: s.updated_at,
+    error: s.error, created_at: s.created_at, updated_at: s.updated_at, source: s.source,
   };
 }
 
@@ -277,7 +277,12 @@ registerHandler('questions', async (ctx) => {
   const unclear = (data?.unclear || [])
     .filter((u) => u.original && norm(u.original) && rawNorm.includes(norm(u.original)) && !knownSet.has(u.original.toLowerCase()))
     .slice(0, 6)
-    .map((u) => ({ original: u.original, guess: u.guess && u.guess !== u.original ? u.guess : '', corrected: null }));
+    .map((u) => {
+      const guesses = [...new Set((u.guesses || (u.guess ? [u.guess] : []))
+        .map((g) => String(g).replace(/\(.*?\)/g, '').replace(/["'„“‚‘]/g, '').trim())
+        .filter((g) => g && g.length <= 40 && g.toLowerCase() !== u.original.toLowerCase()))].slice(0, 3);
+      return { original: u.original, guess: guesses.join(' / '), corrected: null };
+    });
   db.prepare('UPDATE ai_sessions SET unclear = ? WHERE id = ?').run(JSON.stringify(unclear), s.id);
 
   if (accepted === 0 && unclear.length === 0) {
@@ -342,13 +347,16 @@ registerHandler('write', async (ctx) => {
   const raw = stripMedia(s.raw_text);
   const questions = questionsOf(s.id);
 
+  ctx.setPhase('Sucht passende Stilvorbilder…');
+  const examples = await styleExamples({ entryId: entry.id, raw, signal: ctx.signal });
+
   await phaseForModel(ctx, model, 'Denkt nach…');
   ctx.resetStream();
   const res = await streamChat({
     model,
     messages: [
       { role: 'system', content: P.WRITE_SYSTEM },
-      { role: 'user', content: P.writeUser({ day: entry.day, raw, questions, unclear: parse(s.unclear, []), corrections: corrections() }) },
+      { role: 'user', content: P.writeUser({ day: entry.day, raw, questions, unclear: parse(s.unclear, []), corrections: corrections(), examples, fromChat: s.source === 'chat' }) },
     ],
     think: true,
     options: { temperature: 0.5 },
@@ -376,7 +384,7 @@ registerHandler('write', async (ctx) => {
   setStatus(s.id, 'done', { error: null });
   enqueue('embed', { entryId: entry.id });
   bus.emit('entries', { type: 'changed', entryId: entry.id });
-  return { stats: res.stats };
+  return { stats: { ...res.stats, style_examples: examples.map(({ entry_id, day }) => ({ entry_id, day })) } };
 });
 
 const failed = (job, msg) => { if (job.session_id) setStatus(job.session_id, 'error', { error: msg }); };
@@ -390,14 +398,17 @@ registerHandler('embed', async (ctx) => {
     await embedEntry(ctx.job.entry_id, ctx.signal);
     return {};
   }
-  const ids = entriesNeedingEmbedding();
-  let i = 0;
-  for (const id of ids) {
-    ctx.setPhase(`Gedächtnis aufbauen: ${++i} von ${ids.length}`);
+  // In Portionen, damit Rückfragen und Schreiben zwischendurch Vorrang haben
+  const all = entriesNeedingEmbedding();
+  const batch = all.slice(0, 12);
+  let i = 0, failed = 0;
+  for (const id of batch) {
+    ctx.setPhase(`Gedächtnis aufbauen: noch ${all.length - i++} Einträge`);
     try { await embedEntry(id, ctx.signal); }
-    catch (err) { if (ctx.signal.aborted) throw err; console.warn('[embed]', id, err.message); }
+    catch (err) { if (ctx.signal.aborted) throw err; failed++; console.warn('[embed]', id, err.message); }
   }
-  return { stats: { entries: ids.length } };
+  if (all.length > batch.length && failed < batch.length) enqueue('embed');
+  return { stats: { entries: batch.length, remaining: all.length - batch.length } };
 });
 
 // ---------------------------------------------------------------------------

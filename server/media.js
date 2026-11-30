@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
+import exifReader from 'exif-reader';
 import { db, newId, MEDIA_DIR, CACHE_DIR } from './db.js';
 
 sharp.cache(false);
@@ -49,28 +50,53 @@ export async function storeFile(entryId, srcPath, { mime, originalName = '', id 
     await fsp.copyFile(srcPath, dest);
   }
 
-  let width = null, height = null;
+  let width = null, height = null, gps = null, takenAt = null;
   if (type === 'photo') {
     try {
       const meta = await sharp(dest, { failOn: 'none' }).metadata();
       const rotated = (meta.orientation || 1) >= 5;
       width = rotated ? meta.height : meta.width;
       height = rotated ? meta.width : meta.height;
+      if (meta.exif) ({ gps, takenAt } = readExif(meta.exif));
     } catch { /* z. B. HEIC ohne Decoder – Original bleibt trotzdem erhalten */ }
   }
 
-  db.prepare(`INSERT INTO attachments (id, entry_id, type, mime, filename, md5, width, height, sort, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(id, entryId, type, mime, filename, md5, width, height, sort, new Date().toISOString());
+  db.prepare(`INSERT INTO attachments (id, entry_id, type, mime, filename, md5, width, height, sort, created_at, location, taken_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(id, entryId, type, mime, filename, md5, width, height, sort, new Date().toISOString(),
+      gps ? JSON.stringify(gps) : null, takenAt);
 
   if (type === 'photo') ensureVariant(getAttachment(id), 'thumb').catch(() => {});
   return getAttachment(id);
+}
+
+/** GPS-Position und Aufnahmezeit aus EXIF (falls vorhanden). */
+function readExif(buf) {
+  try {
+    const x = exifReader(buf);
+    const g = x.GPSInfo || x.gps;
+    const toDeg = (v, ref) => {
+      if (v == null) return null;
+      const d = Array.isArray(v) ? v[0] + v[1] / 60 + v[2] / 3600 : Number(v);
+      return /[SW]/i.test(ref || '') ? -d : d;
+    };
+    const lat = g ? toDeg(g.GPSLatitude, g.GPSLatitudeRef) : null;
+    const lon = g ? toDeg(g.GPSLongitude, g.GPSLongitudeRef) : null;
+    const dt = x.Photo?.DateTimeOriginal || x.exif?.DateTimeOriginal;
+    return {
+      gps: Number.isFinite(lat) && Number.isFinite(lon) && (lat || lon) ? { latitude: lat, longitude: lon } : null,
+      takenAt: dt instanceof Date && !Number.isNaN(dt.getTime()) ? dt.toISOString() : null,
+    };
+  } catch {
+    return { gps: null, takenAt: null };
+  }
 }
 
 export const getAttachment = (id) => db.prepare('SELECT * FROM attachments WHERE id = ?').get(id);
 
 export const publicAttachment = (a) => ({
   id: a.id, entry_id: a.entry_id, type: a.type, mime: a.mime, width: a.width, height: a.height, sort: a.sort,
+  location: a.location ? JSON.parse(a.location) : null, taken_at: a.taken_at || null,
 });
 
 const SIZES = { thumb: 480, large: 1800 };

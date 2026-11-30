@@ -158,3 +158,55 @@ export async function relatedPast({ entryId, day, raw, signal }) {
 
   return [...picked.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
+
+// ---------------------------------------------------------------------------
+// Stilvorbilder: eigene, gut geschriebene Einträge als Beispiel für den Ton
+// ---------------------------------------------------------------------------
+const FIRST_PERSON = /\b(ich|mir|mich|mein|meine|meinen|meinem|meiner)\b/gi;
+const THIRD_PERSON = /\b(er|ihm|ihn|sein|seine|seinen|seinem|seiner)\b/gi;
+
+/** Einträge, die als Stilvorbild infrage kommen. */
+export function stylePool(excludeEntryId = null) {
+  const rows = db.prepare(`
+    SELECT e.id, e.day, e.text, e.style FROM entries e
+    WHERE e.id IS NOT ? AND coalesce(e.style, -1) <> 0 AND (
+      e.style = 1 OR (
+        e.source = 'dayone' AND length(e.text) BETWEEN 1200 AND 12000
+        AND EXISTS (SELECT 1 FROM ai_sessions s WHERE s.entry_id = e.id AND s.source = 'openwebui')
+      )
+    )
+    ORDER BY e.created_at DESC`).all(excludeEntryId);
+  return rows.filter((r) => r.style === 1
+    || (r.text.match(FIRST_PERSON) || []).length > (r.text.match(THIRD_PERSON) || []).length);
+}
+
+function excerpt(text, max = 2200) {
+  const t = stripMedia(text);
+  if (t.length <= max) return t;
+  const cut = t.lastIndexOf('\n\n', max);
+  return `${t.slice(0, cut > max * 0.5 ? cut : max).trim()}\n[…]`;
+}
+
+/**
+ * Bis zu drei Vorbilder: fest gewählte zuerst, dann thematisch passende,
+ * dazu ein aktueller Eintrag (damit der Stil nicht veraltet).
+ */
+export async function styleExamples({ entryId, raw, signal, count = 3 }) {
+  const pool = stylePool(entryId);
+  if (!pool.length) return [];
+  const byId = new Map(pool.map((p) => [p.id, p]));
+  const picked = pool.filter((p) => p.style === 1).slice(0, count);
+  const add = (p) => { if (p && picked.length < count && !picked.includes(p)) picked.push(p); };
+
+  try {
+    const hits = await searchMemory(raw, { excludeEntryId: entryId, limit: 40, minScore: 0, signal });
+    for (const h of hits) {
+      if (picked.length >= count - 1) break;
+      add(byId.get(h.entry_id));
+    }
+  } catch (err) {
+    console.warn('[style] Suche fehlgeschlagen:', err.message);
+  }
+  for (const p of pool) add(p); // neueste auffüllen
+  return picked.map((p) => ({ entry_id: p.id, day: p.day, text: excerpt(p.text) }));
+}

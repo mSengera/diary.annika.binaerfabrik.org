@@ -12,3 +12,4 @@ services:
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Europe/Berlin}
     volumes:
       - ./data:/data
+      - ./import:/import:ro

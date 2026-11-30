@@ -5,7 +5,7 @@ import {
 } from './lib.js';
 import { Icon, IconButton } from './ui.js';
 import { Editor } from './editor.js';
-import { AiSession, AiBanner, History } from './ai.js';
+import { AiSession, AiBanner, History, StyleToggle } from './ai.js';
 import { AI_STATUS } from './lib.js';
 
 const PAGE = 50;
@@ -230,7 +230,7 @@ function EntryView({ id, params, meta }) {
         <h1 class="entry-date">${dayLabel(entry.day, { day: 'numeric', month: 'long', year: 'numeric' })}</h1>
         <div class="entry-meta">
           <span><${Icon} name="clock" size=${14} /> ${timeOf(entry.created_at, entry.timezone)}</span>
-          ${place && html`<span><${Icon} name="pin" size=${14} /> ${place}</span>`}
+          ${place && html`<a class="meta-link" href=${`#/map?entry=${entry.id}`}><${Icon} name="pin" size=${14} /> ${place}</a>`}
           ${weather && html`<span><${Icon} name="cloud" size=${14} /> ${weather}</span>`}
         </div>
         ${entry.tags.length > 0 && html`<div class="tag-row">
@@ -250,6 +250,7 @@ function EntryView({ id, params, meta }) {
       <${History} entryId=${entry.id} onRestored=${() => { load(); bus.emit('changed'); }} />
 
       <footer class="entry-foot muted small">
+        <${StyleToggle} entryId=${entry.id} />
         Zuletzt bearbeitet am ${fmt(entry.modified_at, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
       </footer>
     </div>

@@ -4,6 +4,7 @@ import {
   momentRef, referencedIds, fmt,
 } from './lib.js';
 import { Icon, IconButton } from './ui.js';
+import { LocationField, currentPosition, geolocationGranted } from './maps.js';
 
 const AUTOSAVE_MS = 900;
 const ACCEPT = 'image/*,video/*,audio/*,application/pdf';
@@ -53,7 +54,7 @@ export function Editor({ id, params, meta }) {
     dirty.current = false;
     const payload = {
       text: e.text, journal_id: e.journal_id, created_at: e.created_at,
-      timezone: e.timezone, starred: e.starred, tags: e.tags,
+      timezone: e.timezone, starred: e.starred, tags: e.tags, location: e.location ?? null,
     };
     if (mounted.current) setStatus('saving');
     saving.current = (async () => {
@@ -104,6 +105,19 @@ export function Editor({ id, params, meta }) {
         idRef.current = null;
         setEntry(blankEntry(params, meta));
         api.aiWarm('questions'); // Modell schon mal aufwecken
+        // Wie Day One: Standort automatisch setzen, wenn der Zugriff schon erlaubt ist
+        geolocationGranted().then(async (ok) => {
+          if (!ok) return;
+          try {
+            const pos = await currentPosition();
+            const named = await api.geoReverse(pos.latitude, pos.longitude).catch(() => pos);
+            if (!entryRef.current?.location && !cancelled) {
+              const { display, ...loc } = { ...named, latitude: pos.latitude, longitude: pos.longitude };
+              setEntry({ ...entryRef.current, location: loc });
+              if (entryRef.current.text.trim()) update({});
+            }
+          } catch { /* kein Standort – egal */ }
+        });
       }
       setStatus('');
       requestAnimationFrame(() => taRef.current?.focus());
@@ -296,6 +310,7 @@ export function Editor({ id, params, meta }) {
             ${meta.journals.map((j) => html`<option value=${j.id}>${j.name}</option>`)}
           </select>
         </label>`}
+        <${LocationField} value=${entry.location} attachments=${entry.attachments} onChange=${(location) => update({ location })} />
         <${TagInput} tags=${entry.tags} suggestions=${meta.tags} onChange=${(tags) => update({ tags })} />
       </div>
 

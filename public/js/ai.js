@@ -9,6 +9,9 @@ const KIND = {
   position: { label: 'Position beziehen', color: '#e0663a' },
   vergangenheit: { label: 'Bezug zur Vergangenheit', color: '#3a8fd9' },
   verstaendnis: { label: 'Verständnisfrage', color: '#6b7280' },
+  importiert: { label: 'Rückfrage', color: '#6b7280' },
+  gesamtantwort: { label: 'Antwort', color: '#6b7280' },
+  nachtrag: { label: 'Nachtrag', color: '#6b7280' },
 };
 
 // ---------------------------------------------------------------------------
@@ -42,7 +45,10 @@ function useSessionStream(sessionId) {
         : { ...s, jobId: d.jobId, [d.field]: (s[d.field] || '') + d.text }));
       setLastSignal(Date.now());
     });
-    return () => es.close();
+    // Beim Neuladen/Verlassen sofort schließen, sonst blockiert die alte Verbindung die neue
+    const close = () => es.close();
+    window.addEventListener('pagehide', close);
+    return () => { window.removeEventListener('pagehide', close); es.close(); };
   }, [sessionId]);
 
   return { state, stream, connected, lastSignal };
@@ -60,7 +66,7 @@ const secs = (ms) => {
 };
 
 /** Hält ein Element exakt im sichtbaren Bereich über der iOS-Tastatur. */
-function useVisualViewport(ref) {
+export function useVisualViewport(ref) {
   useLayoutEffect(() => {
     const vv = window.visualViewport;
     const el = ref.current;
@@ -130,7 +136,7 @@ export function AiSession({ entryId, params }) {
 // ---------------------------------------------------------------------------
 // Fortschritt
 // ---------------------------------------------------------------------------
-function JobStatus({ job, connected, lastSignal }) {
+export function JobStatus({ job, connected, lastSignal }) {
   const now = useNow();
   if (!job) return null;
   const started = job.started_at ? Date.parse(job.started_at) : null;
@@ -272,13 +278,8 @@ function QA({ session, job, questions, round, moreComing, unclear, connected, la
         <p class="qa-anchor">Trag ein, was du gemeint hast. Leer lassen, wenn es so stimmt. Korrekturen merkt sich die App.</p>
       </section>
       <div class="qa-unclear">
-        ${unclear.map((u) => html`<label class="unclear-row">
-          <span class="unclear-original">${u.original}</span>
-          <${Icon} name="right" size=${14} />
-          <input class="input" value=${fixes[u.original] || ''} placeholder="stimmt so"
-            onInput=${(e) => setFixes((f) => ({ ...f, [u.original]: e.target.value }))} />
-          ${u.guess && !fixes[u.original] && html`<button type="button" class="chip" onClick=${() => setFixes((f) => ({ ...f, [u.original]: u.guess }))}>${u.guess}?</button>`}
-        </label>`)}
+        ${unclear.map((u) => html`<${UnclearRow} u=${u} raw=${session.raw_text} value=${fixes[u.original] || ''}
+          onChange=${(v) => setFixes((f) => ({ ...f, [u.original]: v }))} />`)}
       </div>`}
 
     <footer class="qa-bar">
@@ -289,6 +290,50 @@ function QA({ session, job, questions, round, moreComing, unclear, connected, la
         ${isLast ? html`Fertig <${Icon} name="check" size=${16} />` : html`Weiter <${Icon} name="right" size=${16} />`}
       </button>
     </footer>
+  </div>`;
+}
+
+/** Fundstellen eines Wortes im Rohtext mit etwas Umgebung (für „Stimmen diese Wörter?“). */
+function contexts(raw, word, max = 3) {
+  const text = (raw || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s+/g, ' ');
+  const lower = text.toLowerCase();
+  const needle = word.toLowerCase();
+  const out = [];
+  let i = lower.indexOf(needle);
+  while (i >= 0 && out.length < max) {
+    let start = Math.max(0, i - 90);
+    let end = Math.min(text.length, i + needle.length + 90);
+    if (start > 0) start = text.indexOf(' ', start) + 1;
+    if (end < text.length) end = Math.max(i + needle.length, text.lastIndexOf(' ', end));
+    out.push({
+      before: (start > 0 ? '… ' : '') + text.slice(start, i),
+      match: text.slice(i, i + needle.length),
+      after: text.slice(i + needle.length, end) + (end < text.length ? ' …' : ''),
+    });
+    i = lower.indexOf(needle, i + needle.length);
+  }
+  return out;
+}
+
+function UnclearRow({ u, raw, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const found = useMemo(() => contexts(raw, u.original), [raw, u.original]);
+  const guesses = useMemo(() => [...new Set((u.guess || '').split(/\s*\/\s*|\s+oder\s+|\s*,\s*/)
+    .map((g) => g.replace(/\(.*?\)/g, '').replace(/["'„“‚‘?]/g, '').trim())
+    .filter((g) => g && g.length <= 40 && g !== u.original))].slice(0, 3), [u.guess, u.original]);
+  return html`<div class="unclear-item ${open ? 'is-open' : ''}">
+    <div class="unclear-row">
+      <button type="button" class="unclear-original" onClick=${() => setOpen(!open)} aria-expanded=${open}
+        title="Textstelle anzeigen">
+        ${u.original}<${Icon} name="down" size=${13} class="chev" />
+      </button>
+      ${guesses.map((g) => html`<button type="button" class="chip ${value === g ? 'is-active' : ''}" onClick=${() => onChange(value === g ? '' : g)}>${g}</button>`)}
+      <input class="input" value=${value} placeholder="Richtiges Wort – leer = stimmt so" onInput=${(e) => onChange(e.target.value)} />
+    </div>
+    ${open && html`<div class="unclear-context">
+      ${found.length === 0 && html`<p class="muted small">Textstelle nicht gefunden.</p>`}
+      ${found.map((c) => html`<p>${c.before}<mark>${value || c.match}</mark>${c.after}</p>`)}
+    </div>`}
   </div>`;
 }
 
@@ -377,7 +422,25 @@ export function AiBanner({ entry, params }) {
   </button>`;
 }
 
-const SOURCE = { raw: 'Rohtext', ai: 'KI-Fassung', manual: 'Von Hand bearbeitet', restore: 'Wiederhergestellt' };
+/** Stilvorbild für die KI: automatisch / immer / nie */
+export function StyleToggle({ entryId }) {
+  const [state, setState] = useState(null);
+  useEffect(() => { api.getStyle(entryId).then(setState).catch(() => {}); }, [entryId]);
+  if (!state) return null;
+  const value = state.style === 1 ? '1' : state.style === 0 ? '0' : '';
+  const change = async (v) => setState(await api.setStyle(entryId, v === '' ? null : Number(v)));
+  return html`<label class="style-toggle" title="Gute eigene Einträge dienen der KI als Vorbild für Ton und Stil">
+    <${Icon} name="feather" size=${14} />
+    <span>Stilvorbild</span>
+    <select value=${value} onChange=${(e) => change(e.target.value)}>
+      <option value="">automatisch ${state.style == null ? (state.auto ? '(ja)' : '(nein)') : ''}</option>
+      <option value="1">immer</option>
+      <option value="0">nie</option>
+    </select>
+  </label>`;
+}
+
+const SOURCE = { raw: 'Rohtext', ai: 'KI-Fassung', manual: 'Von Hand bearbeitet', restore: 'Wiederhergestellt', dayone: 'Day One (final)' };
 
 export function History({ entryId, onRestored }) {
   const [open, setOpen] = useState(false);
@@ -415,14 +478,21 @@ export function History({ entryId, onRestored }) {
 
       ${tab === 'qa' && sessions.map((s) => html`<div class="history-session">
         <div class="muted small">${fmt(s.created_at, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-          ${s.mode === 'direct' ? ' · direkt ausformuliert' : ''}${s.auto_finished ? ' · automatisch abgeschlossen' : ''}</div>
+          ${s.source === 'openwebui' ? ' · aus Open WebUI importiert' : ''}${s.mode === 'direct' ? ' · direkt ausformuliert' : ''}${s.auto_finished ? ' · automatisch abgeschlossen' : ''}</div>
         ${s.questions.length === 0 && html`<p class="muted small">Keine Rückfragen.</p>`}
         ${s.questions.map((q) => html`<div class="qa-item">
-          <div class="qa-item-q">${q.round === 2 ? 'Verständnisfrage' : (KIND[q.kind]?.label || 'Frage')}: <strong>${q.question}</strong></div>
+          ${q.kind === 'gesamtantwort' || q.kind === 'nachtrag'
+            ? html`<div class="qa-item-q">${KIND[q.kind].label}</div>`
+            : html`<div class="qa-item-q">${q.round === 2 ? 'Verständnisfrage' : (KIND[q.kind]?.label || 'Frage')}: <strong>${q.question}</strong></div>`}
           <div class="qa-item-a">${q.skipped ? html`<em class="muted">übersprungen</em>` : q.answer || html`<em class="muted">nicht beantwortet</em>`}</div>
         </div>`)}
         ${s.unclear.some((u) => u.corrected) && html`<div class="qa-item"><div class="qa-item-q">Korrigierte Wörter</div>
           <div class="qa-item-a">${s.unclear.filter((u) => u.corrected).map((u) => `${u.original} → ${u.corrected}`).join(', ')}</div></div>`}
+        ${s.jobs.filter((j) => j.stats?.style_examples?.length).slice(-1).map((j) => html`<div class="qa-item">
+          <div class="qa-item-q">Stilvorbilder beim Schreiben</div>
+          <div class="job-list">${j.stats.style_examples.map((r) => html`<a class="chip" href=${`#/entries?id=${r.entry_id}`}>
+            ${dayLabel(r.day, { day: 'numeric', month: 'short', year: 'numeric' })}</a>`)}</div>
+        </div>`)}
         <div class="job-list">${s.jobs.map((j) => html`<button class="chip" disabled=${!j.has_thinking && !j.stats}
           onClick=${() => api.aiTrace(j.id).then(setTrace)}>
           ${{ questions: 'Rückfragen', clarify: 'Verständnis', write: 'Text' }[j.type] || j.type} · ${j.model || '–'}
