@@ -63,6 +63,22 @@ export const api = {
   },
   deleteAttachment: (id) => request('DELETE', `/api/attachments/${id}`),
   calendar: (p) => request('GET', `/api/calendar${qs(p)}`),
+  // KI
+  aiSettings: () => request('GET', '/api/ai/settings'),
+  saveAiSettings: (d) => request('PUT', '/api/ai/settings', d),
+  aiModels: () => request('GET', '/api/ai/models'),
+  aiWarm: (purpose) => request('POST', '/api/ai/warm', { purpose }).catch(() => {}),
+  aiJobs: () => request('GET', '/api/ai/jobs'),
+  aiStart: (entryId, mode) => request('POST', `/api/entries/${entryId}/ai`, { mode }),
+  aiOfEntry: (entryId) => request('GET', `/api/entries/${entryId}/ai`),
+  aiAnswer: (questionId, d) => request('PUT', `/api/ai/questions/${questionId}`, d),
+  aiUnclear: (sessionId, unclear) => request('PUT', `/api/ai/sessions/${sessionId}/unclear`, { unclear }),
+  aiNext: (sessionId, skipRest = false) => request('POST', `/api/ai/sessions/${sessionId}/next`, { skipRest }),
+  aiRegenerate: (sessionId) => request('POST', `/api/ai/sessions/${sessionId}/regenerate`),
+  aiRetry: (sessionId) => request('POST', `/api/ai/sessions/${sessionId}/retry`),
+  aiTrace: (jobId) => request('GET', `/api/ai/jobs/${jobId}/trace`),
+  history: (entryId) => request('GET', `/api/entries/${entryId}/history`),
+  restoreVersion: (entryId, versionId) => request('POST', `/api/entries/${entryId}/versions/${versionId}/restore`),
   media: (p) => request('GET', `/api/media${qs(p)}`),
 };
 
@@ -98,6 +114,15 @@ export function useRoute() {
 }
 
 const FILTER_KEYS = ['journal', 'tag', 'q', 'starred', 'day', 'onthisday'];
+
+export const AI_STATUS = {
+  asking: { label: 'Rückfragen werden vorbereitet…', short: 'KI arbeitet', tone: 'busy' },
+  answering: { label: 'Rückfragen warten auf dich', short: 'Fragen offen', tone: 'todo' },
+  clarifying_pending: { label: 'Prüft, ob noch etwas unklar ist…', short: 'KI arbeitet', tone: 'busy' },
+  clarifying: { label: 'Verständnisfragen warten auf dich', short: 'Fragen offen', tone: 'todo' },
+  writing: { label: 'Eintrag wird geschrieben…', short: 'Wird geschrieben', tone: 'busy' },
+  error: { label: 'Bei der KI ist etwas schiefgegangen', short: 'Fehler', tone: 'error' },
+};
 export const filtersOf = (params) =>
   Object.fromEntries(FILTER_KEYS.filter((k) => params[k]).map((k) => [k, params[k]]));
 

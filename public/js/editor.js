@@ -103,6 +103,7 @@ export function Editor({ id, params, meta }) {
       } else {
         idRef.current = null;
         setEntry(blankEntry(params, meta));
+        api.aiWarm('questions'); // Modell schon mal aufwecken
       }
       setStatus('');
       requestAnimationFrame(() => taRef.current?.focus());
@@ -226,6 +227,19 @@ export function Editor({ id, params, meta }) {
     navigate('entries', savedId ? { ...filters, id: savedId } : filters);
   }
 
+  async function startAi(mode) {
+    if (!entryRef.current?.text.trim()) return;
+    dirty.current = true;
+    const savedId = await flush(true);
+    if (!savedId) return;
+    try {
+      await api.aiStart(savedId, mode);
+      navigate('entries', { ...filtersOf(paramsRef.current), id: savedId, ai: 1 });
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
   async function remove() {
     if (idRef.current) {
       if (!confirm('Diesen Eintrag wirklich löschen?')) return;
@@ -303,6 +317,13 @@ export function Editor({ id, params, meta }) {
           <button class="attachment-remove" aria-label="Anhang entfernen" onClick=${() => removeAttachment(a)}><${Icon} name="x" size=${13} /></button>
         </div>`)}
         ${uploading > 0 && html`<div class="attachment is-uploading"><span class="spinner"></span></div>`}
+      </div>`}
+
+      ${entry.text.trim() && (!entry.ai_session || ['done', 'error'].includes(entry.ai_session.status)) && html`<div class="ai-actions">
+        <button class="btn btn-primary btn-lg" onClick=${() => startAi('questions')}>
+          <${Icon} name="sparkles" size=${18} /> ${entry.ai_session ? 'Erneut vertiefen' : 'Rückfragen starten'}
+        </button>
+        <button class="btn btn-secondary btn-lg" onClick=${() => startAi('direct')}>Direkt ausformulieren</button>
       </div>`}
 
       <div class="drop-hint"><${Icon} name="image" size=${28} /><span>Fotos hier ablegen</span></div>

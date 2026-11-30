@@ -5,6 +5,8 @@ import {
 } from './lib.js';
 import { Icon, IconButton } from './ui.js';
 import { Editor } from './editor.js';
+import { AiSession, AiBanner, History } from './ai.js';
+import { AI_STATUS } from './lib.js';
 
 const PAGE = 50;
 
@@ -16,7 +18,9 @@ export function EntriesView({ route, meta, onMenu }) {
   return html`<div class="entries-view ${hasDetail ? 'has-detail' : ''}">
     <${EntryList} params=${p} meta=${meta} onMenu=${onMenu} />
     <section class="detail-pane">
-      ${editing
+      ${p.ai === '1' && p.id
+        ? html`<${AiSession} key=${`ai-${p.id}`} entryId=${p.id} params=${p} />`
+        : editing
         ? html`<${Editor} key="editor" id=${p.id} params=${p} meta=${meta} />`
         : p.id
           ? html`<${EntryView} key=${p.id} id=${p.id} params=${p} meta=${meta} />`
@@ -149,6 +153,7 @@ function EntryCard({ entry, active, onClick, journal }) {
         ${journal && html`<span class="dot" style=${`--c:${journal.color}`}></span>`}
         <span>${timeOf(entry.created_at, entry.timezone)}</span>
         ${place && html`<span class="meta-sep">·</span><span class="truncate">${place}</span>`}
+        ${AI_STATUS[entry.ai_status] && html`<span class="ai-badge tone-${AI_STATUS[entry.ai_status].tone}">${AI_STATUS[entry.ai_status].short}</span>`}
         ${entry.starred && html`<${Icon} name="star" size=${12} filled class="star" />`}
       </div>
     </div>
@@ -167,6 +172,12 @@ function EntryView({ id, params, meta }) {
 
   const load = () => api.entry(id).then(setEntry).catch((e) => setError(e.message));
   useEffect(() => { load(); }, [id]);
+  useEffect(() => bus.on('changed', load), [id]);
+
+  async function deepen(mode) {
+    await api.aiStart(entry.id, mode);
+    navigate('entries', { ...filters, id: entry.id, ai: 1 });
+  }
 
   const body = useMemo(() => (entry ? renderMarkdown(entry.text, entry.attachments) : ''), [entry]);
 
@@ -204,12 +215,16 @@ function EntryView({ id, params, meta }) {
       <div class="spacer"></div>
       <${IconButton} icon="star" label=${entry.starred ? 'Markierung entfernen' : 'Markieren'} active=${entry.starred} filled=${entry.starred} onClick=${toggleStar} class="star-btn" />
       <${IconButton} icon="trash" label="Löschen" onClick=${remove} />
+      ${(!entry.ai_session || ['done', 'error'].includes(entry.ai_session.status)) && html`<button class="btn btn-secondary btn-sm" title="Rückfragen stellen und neu ausformulieren" onClick=${() => deepen('questions')}>
+        <${Icon} name="sparkles" size=${15} /> <span class="hide-sm">Vertiefen</span>
+      </button>`}
       <button class="btn btn-secondary btn-sm" onClick=${() => navigate('entries', { ...filters, id: entry.id, edit: 1 })}>
         <${Icon} name="pencil" size=${15} /> Bearbeiten
       </button>
     </div>
 
     <div class="entry-page">
+      <${AiBanner} entry=${entry} params=${params} />
       <header class="entry-head">
         <div class="entry-weekday">${dayLabel(entry.day, { weekday: 'long' })}</div>
         <h1 class="entry-date">${dayLabel(entry.day, { day: 'numeric', month: 'long', year: 'numeric' })}</h1>
@@ -231,6 +246,8 @@ function EntryView({ id, params, meta }) {
           : html`<a class="loose-thumb loose-file" href="/media/${a.id}" target="_blank" rel="noopener">
               <${Icon} name=${a.type === 'video' ? 'film' : a.type === 'audio' ? 'mic' : 'file'} size=${22} /></a>`)}
       </div>`}
+
+      <${History} entryId=${entry.id} onRestored=${() => { load(); bus.emit('changed'); }} />
 
       <footer class="entry-foot muted small">
         Zuletzt bearbeitet am ${fmt(entry.modified_at, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}

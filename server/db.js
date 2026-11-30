@@ -70,3 +70,98 @@ if (!db.prepare('SELECT 1 FROM journals LIMIT 1').get()) {
 export function defaultJournalId() {
   return db.prepare('SELECT id FROM journals ORDER BY sort, created_at LIMIT 1').get().id;
 }
+
+// ---------------------------------------------------------------------------
+// KI: Sitzungen, Fragen, Jobs, Versionen, Embeddings, Einstellungen
+// ---------------------------------------------------------------------------
+const hasColumn = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+if (!hasColumn('entries', 'raw_text')) db.exec('ALTER TABLE entries ADD COLUMN raw_text TEXT');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS ai_sessions (
+    id            TEXT PRIMARY KEY,
+    entry_id      TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    mode          TEXT NOT NULL DEFAULT 'questions',   -- questions | direct
+    status        TEXT NOT NULL,                       -- asking | answering | clarifying_pending | clarifying | writing | done | error
+    raw_text      TEXT NOT NULL,
+    unclear       TEXT NOT NULL DEFAULT '[]',          -- [{original, guess, corrected}]
+    context       TEXT,                                -- welche früheren Einträge mitgegeben wurden
+    auto_finished INTEGER NOT NULL DEFAULT 0,
+    error         TEXT,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_sessions_entry ON ai_sessions(entry_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS ai_questions (
+    id          TEXT PRIMARY KEY,
+    session_id  TEXT NOT NULL REFERENCES ai_sessions(id) ON DELETE CASCADE,
+    round       INTEGER NOT NULL,                      -- 1 = Rückfragen, 2 = Verständnisfragen
+    idx         INTEGER NOT NULL,
+    kind        TEXT,
+    question    TEXT NOT NULL,
+    anchor      TEXT,
+    why         TEXT,
+    refs        TEXT NOT NULL DEFAULT '[]',            -- [{entry_id, day}]
+    answer      TEXT,
+    skipped     INTEGER NOT NULL DEFAULT 0,
+    answered_at TEXT,
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_questions_session ON ai_questions(session_id, round, idx);
+
+  CREATE TABLE IF NOT EXISTS ai_jobs (
+    id           TEXT PRIMARY KEY,
+    type         TEXT NOT NULL,                        -- questions | clarify | write | embed
+    session_id   TEXT,
+    entry_id     TEXT,
+    status       TEXT NOT NULL,                        -- queued | running | done | error
+    priority     INTEGER NOT NULL DEFAULT 1,
+    model        TEXT,
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    thinking     TEXT,
+    output       TEXT,
+    stats        TEXT,
+    error        TEXT,
+    created_at   TEXT NOT NULL,
+    started_at   TEXT,
+    finished_at  TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_jobs_status ON ai_jobs(status, priority, created_at);
+
+  CREATE TABLE IF NOT EXISTS entry_versions (
+    id             TEXT PRIMARY KEY,
+    entry_id       TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    source         TEXT NOT NULL,                      -- raw | ai | manual | restore
+    text           TEXT NOT NULL,
+    model          TEXT,
+    prompt_version TEXT,
+    job_id         TEXT,
+    session_id     TEXT,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_versions_entry ON entry_versions(entry_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS embeddings (
+    entry_id  TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    chunk     INTEGER NOT NULL,
+    model     TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    content   TEXT NOT NULL,
+    vector    BLOB NOT NULL,
+    PRIMARY KEY (entry_id, chunk)
+  );
+
+  CREATE TABLE IF NOT EXISTS word_corrections (
+    original   TEXT PRIMARY KEY,
+    corrected  TEXT NOT NULL,
+    count      INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL
+  );
+`);

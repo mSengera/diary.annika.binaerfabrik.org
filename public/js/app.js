@@ -4,6 +4,7 @@ import { html, api, bus, navigate, useRoute, filtersOf } from './lib.js';
 import { Icon, Logo, Login, Lightbox } from './ui.js';
 import { EntriesView, today_md } from './entries.js';
 import { CalendarView, MediaView } from './views.js';
+import { SettingsView } from './ai.js';
 
 const JOURNAL_COLORS = ['#4f5bd5', '#e0663a', '#2f9e74', '#c2477d', '#d19a1f', '#3a8fd9', '#8a5cd1', '#6b7280'];
 
@@ -29,6 +30,30 @@ function NavItem({ icon, label, count, active, onClick, color }) {
     <span class="nav-label">${label}</span>
     ${count > 0 && html`<span class="nav-count">${count.toLocaleString('de-DE')}</span>`}
   </button>`;
+}
+
+const JOB_LABEL = { questions: 'Rückfragen', clarify: 'Verständnisfragen', write: 'Eintrag schreiben', embed: 'Gedächtnis' };
+
+/** Zeigt laufende KI-Aufträge an – damit man sieht, dass etwas passiert. */
+function JobIndicator() {
+  const [jobs, setJobs] = useState([]);
+  useEffect(() => {
+    let t;
+    const poll = async () => {
+      try { if (!document.hidden) setJobs(await api.aiJobs()); } catch {}
+      t = setTimeout(poll, jobs.length ? 3000 : 8000);
+    };
+    poll();
+    return () => clearTimeout(t);
+  }, [jobs.length > 0]);
+  const visible = jobs.filter((j) => j.type !== 'embed' || j.status === 'running');
+  if (!visible.length) return null;
+  const j = visible[0];
+  return html`<div class="job-indicator" title=${j.phase || ''}>
+    <span class="pulse is-on"></span>
+    <div><strong>${JOB_LABEL[j.type] || j.type}</strong><span class="muted small">${j.status === 'queued' ? 'wartet …' : j.phase || 'läuft …'}</span></div>
+    ${visible.length > 1 && html`<span class="nav-count">+${visible.length - 1}</span>`}
+  </div>`;
 }
 
 function Sidebar({ route, meta, open, onClose, auth }) {
@@ -90,9 +115,14 @@ function Sidebar({ route, meta, open, onClose, auth }) {
       </div>
     </div>`}
 
+    <${JobIndicator} />
+
     <div class="sidebar-foot">
       <span class="muted small">${s.days ? `${s.days.toLocaleString('de-DE')} Tage festgehalten` : ''}</span>
-      ${auth.authRequired && html`<button class="icon-btn" title="Abmelden" aria-label="Abmelden" onClick=${logout}><${Icon} name="logout" size=${17} /></button>`}
+      <div class="sidebar-foot-actions">
+        <button class="icon-btn ${view === 'settings' ? 'is-active' : ''}" title="Einstellungen" aria-label="Einstellungen" onClick=${() => go('settings')}><${Icon} name="settings" size=${17} /></button>
+        ${auth.authRequired && html`<button class="icon-btn" title="Abmelden" aria-label="Abmelden" onClick=${logout}><${Icon} name="logout" size=${17} /></button>`}
+      </div>
     </div>
   </aside>`;
 }
@@ -117,6 +147,7 @@ function Shell({ auth }) {
   let main;
   if (route.view === 'calendar') main = html`<${CalendarView} route=${route} onMenu=${openNav} />`;
   else if (route.view === 'media') main = html`<${MediaView} onMenu=${openNav} />`;
+  else if (route.view === 'settings') main = html`<${SettingsView} onMenu=${openNav} />`;
   else main = html`<${EntriesView} route=${route} meta=${meta} onMenu=${openNav} />`;
 
   return html`<div class="shell">

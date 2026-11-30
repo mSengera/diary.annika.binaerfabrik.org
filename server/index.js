@@ -5,6 +5,9 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { db, newId, defaultJournalId, MEDIA_DIR, TMP_DIR } from './db.js';
 import { authRouter, requireAuth } from './auth.js';
+import { aiRouter, startAi } from './ai/routes.js';
+import { trackManualEdit } from './ai/flow.js';
+import { enqueue } from './ai/jobs.js';
 import {
   storeFile, getAttachment, publicAttachment, ensureVariant, removeAttachmentFiles, kindOf,
 } from './media.js';
@@ -45,6 +48,7 @@ app.use(express.static(path.join(ROOT, 'public'), { maxAge: 0 }));
 // ---------------------------------------------------------------------------
 app.use('/api', authRouter);
 app.use(['/api', '/media'], requireAuth);
+app.use('/api', aiRouter);
 
 // ---------------------------------------------------------------------------
 // Helfer
@@ -86,7 +90,8 @@ function entryOut(r) {
     tags: parse(r.tags, []),
     location: parse(r.location),
     weather: parse(r.weather),
-    ...(r.cover !== undefined ? { cover: r.cover, photo_count: r.photo_count } : {}),
+    has_raw: r.raw_text != null,
+    ...(r.cover !== undefined ? { cover: r.cover, photo_count: r.photo_count, ai_status: r.ai_status } : {}),
   };
 }
 
@@ -95,7 +100,8 @@ function getEntry(id) {
   if (!row) return null;
   const attachments = db.prepare('SELECT * FROM attachments WHERE entry_id = ? ORDER BY sort, created_at')
     .all(id).map(publicAttachment);
-  return { ...entryOut(row), attachments };
+  const ai = db.prepare('SELECT id, status FROM ai_sessions WHERE entry_id = ? ORDER BY created_at DESC LIMIT 1').get(id);
+  return { ...entryOut(row), raw_text: row.raw_text, ai_session: ai ? { id: ai.id, status: ai.status } : null, attachments };
 }
 
 /** Sortiert Anhänge in der Reihenfolge, in der sie im Text referenziert werden. */
@@ -132,7 +138,8 @@ function entryFilters(q) {
 
 const COVER_SQL = `
   (SELECT a.id FROM attachments a WHERE a.entry_id = e.id AND a.type = 'photo' ORDER BY a.sort, a.created_at LIMIT 1) AS cover,
-  (SELECT count(*) FROM attachments a WHERE a.entry_id = e.id AND a.type = 'photo') AS photo_count`;
+  (SELECT count(*) FROM attachments a WHERE a.entry_id = e.id AND a.type = 'photo') AS photo_count,
+  (SELECT s.status FROM ai_sessions s WHERE s.entry_id = e.id ORDER BY s.created_at DESC LIMIT 1) AS ai_status`;
 
 // ---------------------------------------------------------------------------
 // Journale, Tags, Statistik
@@ -207,6 +214,7 @@ app.get('/api/entries', (req, res) => {
   const { sql, p } = entryFilters(req.query);
   const rows = db.prepare(`
     SELECT e.id, e.journal_id, e.created_at, e.modified_at, e.timezone, e.day, substr(e.text, 1, 800) AS text,
+           CASE WHEN e.raw_text IS NULL THEN NULL ELSE 1 END AS raw_text,
            e.starred, e.tags, e.location, e.weather, ${COVER_SQL}
     FROM entries e ${sql}
     ORDER BY e.created_at DESC LIMIT ? OFFSET ?`).all(...p, limit, offset);
@@ -244,7 +252,18 @@ function writeEntry(id, body, existing) {
       .run(id, journal_id, created_at, now, timezone, day, text, starred, tags, location, weather);
   }
   syncAttachmentOrder(id, text);
+  if (b.text !== undefined) {
+    trackManualEdit(id, text);
+    scheduleEmbed(id);
+  }
   return getEntry(id);
+}
+
+/** Gedächtnis erst aktualisieren, wenn ein paar Minuten Ruhe ist (Autosave!). */
+const embedTimers = new Map();
+function scheduleEmbed(id) {
+  clearTimeout(embedTimers.get(id));
+  embedTimers.set(id, setTimeout(() => { embedTimers.delete(id); enqueue('embed', { entryId: id }); }, 3 * 60 * 1000).unref());
 }
 
 app.post('/api/entries', (req, res) => {
@@ -337,4 +356,7 @@ app.use((err, req, res, next) => {
   res.status(err.status || 500).json({ error: err.message || 'Serverfehler' });
 });
 
-app.listen(PORT, () => console.log(`Tagebuch läuft auf http://localhost:${PORT}`));
+app.listen(PORT, () => {
+  console.log(`Tagebuch läuft auf http://localhost:${PORT}`);
+  startAi();
+});
