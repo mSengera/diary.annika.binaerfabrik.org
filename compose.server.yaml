@@ -1,0 +1,25 @@
+# Ryzen-Server (*.annika): hinter dem gemeinsamen Traefik, Netz "proxy",
+# nur HTTP (Entrypoint web) und lan-only. Wird über COMPOSE_FILE in der .env
+# automatisch geladen, also einfach:  docker compose up -d --build
+services:
+  diary:
+    ports: !reset []
+    environment:
+      TZ: Europe/Berlin
+    networks:
+      - default
+      - proxy
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.diary.rule=Host(`diary.annika.binaerfabrik.org`)"
+      - "traefik.http.routers.diary.entrypoints=web"
+      - "traefik.http.routers.diary.middlewares=lan-only@file"
+      - "traefik.http.services.diary.loadbalancer.server.port=3000"
+
+networks:
+  proxy:
+    external: true
