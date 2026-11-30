@@ -4,6 +4,8 @@ services:
     image: diary:latest
     container_name: diary
     restart: unless-stopped
+    init: true            # leitet Stopp-Signale an Node weiter (sonst wird der Container nach 10 s hart beendet)
+    stop_grace_period: 15s
     ports:
       - "${PORT:-8080}:3000"
     environment:

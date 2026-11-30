@@ -438,7 +438,22 @@ app.use((err, req, res, next) => {
   res.status(err.status || 500).json({ error: err.message || 'Serverfehler' });
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Tagebuch läuft auf http://localhost:${PORT}`);
   startAi();
 });
+
+// Sauber beenden (docker stop / Update): keine neuen Anfragen, offene Live-Verbindungen
+// schließen, Datenbank zu. Laufende KI-Aufträge setzt recoverJobs() beim nächsten Start fort.
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal} empfangen – fahre herunter …`);
+  server.close();
+  server.closeAllConnections?.();
+  try { db.close(); } catch { /* schon zu */ }
+  setTimeout(() => process.exit(0), 300).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
