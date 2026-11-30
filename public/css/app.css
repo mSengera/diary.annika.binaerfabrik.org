@@ -1085,3 +1085,4 @@ a.job-label:hover { color: var(--accent-text); }
   .job-list-rows li .job-label { white-space: normal; }
   .job-list-rows li > .muted, .job-list-rows li > .is-error { flex: none; max-width: 40%; text-align: right; }
 }
+.paused-banner { background: rgba(233, 163, 17, .1); border-color: rgba(233, 163, 17, .35); }

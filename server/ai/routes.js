@@ -1,6 +1,6 @@
 import express from 'express';
 import { db } from '../db.js';
-import { bus, publicJob, kick, recoverJobs } from './jobs.js';
+import { bus, publicJob, kick, recoverJobs, isPaused, pauseQueue, resumeQueue } from './jobs.js';
 import { allSettings, saveSettings, listModels } from './ollama.js';
 import { stylePool } from './memory.js';
 import { schedulePeriods } from './periods.js';
@@ -97,7 +97,8 @@ aiRouter.get('/ai/sessions/:id/events', (req, res) => {
 /** Laufende KI-Aufträge (für die Statusanzeige in der Seitenleiste). */
 aiRouter.get('/ai/jobs', (req, res) => {
   const jobs = db.prepare(`SELECT * FROM ai_jobs WHERE status IN ('queued','running') ORDER BY priority, created_at`).all();
-  res.json(jobs.map(publicJob));
+  res.set('X-Queue-Paused', isPaused() ? '1' : '0');
+  res.json(jobs.map((j) => ({ ...publicJob(j), paused: isPaused() })));
 });
 
 /** Überblick für die Seite „KI-Aufträge“: laufend, wartend, zuletzt fertig/fehlgeschlagen. */
@@ -127,8 +128,11 @@ aiRouter.get('/ai/jobs/overview', (req, res) => {
   });
   const entryOf = (j) => j.entry_id || db.prepare('SELECT entry_id FROM ai_sessions WHERE id = ?').get(j.session_id)?.entry_id || null;
   for (const j of jobs) if (!j.entry_id && j.session_id) j.entry_id = entryOf(j);
-  res.json({ jobs, now: new Date().toISOString() });
+  res.json({ jobs, paused: isPaused(), now: new Date().toISOString() });
 });
+
+aiRouter.post('/ai/queue/pause', (req, res) => { pauseQueue(); res.json({ paused: true }); });
+aiRouter.post('/ai/queue/resume', (req, res) => { resumeQueue(); res.json({ paused: false }); });
 
 aiRouter.get('/ai/jobs/:id/trace', (req, res) => {
   const job = db.prepare('SELECT id, type, model, thinking, output, stats, error FROM ai_jobs WHERE id = ?').get(req.params.id);

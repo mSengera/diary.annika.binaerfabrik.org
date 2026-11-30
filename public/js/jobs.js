@@ -68,8 +68,17 @@ export function JobsView({ onMenu }) {
         <h2>KI-Aufträge</h2>
         <span class="muted small">live · aktualisiert ${fmt(data.now, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
       </div>
+      <div class="spacer"></div>
+      ${data.paused
+        ? html`<button class="btn btn-primary btn-sm" onClick=${async () => { await api.resumeQueue(); }}><${Icon} name="right" size=${15} /> Fortsetzen</button>`
+        : html`<button class="btn btn-secondary btn-sm" disabled=${!running.length && !queued.length}
+            onClick=${async () => { if (confirm('Alle KI-Aufträge anhalten? Der laufende Auftrag wird abgebrochen und später neu gestartet.')) await api.pauseQueue(); }}>
+            Alle anhalten</button>`}
     </header>
     <div class="jobs">
+      ${data.paused && html`<div class="card paused-banner">
+        <strong>Angehalten.</strong> ${queued.length ? `${nf(queued.length)} Aufträge warten` : 'Keine Aufträge in der Warteschlange'} – mit „Fortsetzen“ geht es weiter. Der Zustand bleibt auch nach einem Neustart erhalten.
+      </div>`}
       ${writes.length > 0 && html`<div class="card jobs-progress">
         <div class="jobs-progress-head">
           <strong>${nf(wDone.length)} von ${nf(wDone.length + wOpen.length)} Texten fertig</strong>
@@ -95,7 +104,7 @@ export function JobsView({ onMenu }) {
         ${j.last_activity && now - j.last_activity > 30000 && html`<div class="job-warn">Seit ${dur((now - j.last_activity) / 1000)} kein Lebenszeichen – wird bei Bedarf automatisch neu gestartet.</div>`}
         ${j.entry_id && j.type !== 'embed' && html`<button class="btn btn-secondary btn-sm" onClick=${() => navigate('entries', { id: j.entry_id, ai: 1 })}>Live mitlesen</button>`}
       </div>`)}
-      ${!running.length && html`<div class="card muted">Gerade läuft nichts.</div>`}
+      ${!running.length && !data.paused && html`<div class="card muted">Gerade läuft nichts.</div>`}
 
       ${queued.length > 0 && html`<${Section} title=${`Warteschlange (${queued.length})`}>
         <ol class="job-list-rows">${queued.map((j, i) => html`<li>

@@ -71,6 +71,8 @@ export const api = {
   aiWarm: (purpose) => request('POST', '/api/ai/warm', { purpose }).catch(() => {}),
   aiJobs: () => request('GET', '/api/ai/jobs'),
   jobsOverview: () => request('GET', '/api/ai/jobs/overview'),
+  pauseQueue: () => request('POST', '/api/ai/queue/pause'),
+  resumeQueue: () => request('POST', '/api/ai/queue/resume'),
   aiStart: (entryId, mode) => request('POST', `/api/entries/${entryId}/ai`, { mode }),
   aiOfEntry: (entryId) => request('GET', `/api/entries/${entryId}/ai`),
   aiAnswer: (questionId, d) => request('PUT', `/api/ai/questions/${questionId}`, d),

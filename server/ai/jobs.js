@@ -51,12 +51,30 @@ export function publicJob(job) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Pause: Warteschlange anhalten (übersteht Neustarts, Zustand liegt in der DB)
+// ---------------------------------------------------------------------------
+export const isPaused = () => db.prepare("SELECT value FROM settings WHERE key = 'queue_paused'").get()?.value === '1';
+
+export function pauseQueue() {
+  db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('queue_paused', '1')").run();
+  for (const [, st] of live) st.abort.abort(new Error('PAUSED'));
+  bus.emit('jobs', { type: 'state' });
+}
+
+export function resumeQueue() {
+  db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('queue_paused', '0')").run();
+  bus.emit('jobs', { type: 'state' });
+  setImmediate(kick);
+}
+
 let running = false;
 export async function kick() {
-  if (running) return;
+  if (running || isPaused()) return;
   running = true;
   try {
     for (;;) {
+      if (isPaused()) break;
       const job = db.prepare(`SELECT * FROM ai_jobs WHERE status = 'queued'
                               ORDER BY priority, created_at LIMIT 1`).get();
       if (!job) break;
@@ -122,6 +140,13 @@ async function run(job) {
       return;
     } catch (err) {
       clearInterval(watchdog);
+      if (abort.signal.aborted && abort.signal.reason?.message === 'PAUSED') {
+        // Angehalten: zurück in die Warteschlange, vorne einreihen, ohne Versuch zu zählen
+        db.prepare(`UPDATE ai_jobs SET status = 'queued', attempts = 0, started_at = NULL, error = NULL WHERE id = ?`).run(job.id);
+        live.delete(job.id);
+        emit({ type: 'state' });
+        return;
+      }
       const stalled = abort.signal.aborted && abort.signal.reason?.message === 'STALL';
       const msg = stalled ? 'Das Modell hat zu lange nichts geliefert (hängt).' : (err.message || String(err));
       console.error(`[job ${job.type} ${job.id}] Versuch ${attempt}: ${msg}`);

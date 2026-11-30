@@ -56,8 +56,8 @@ function JobIndicator() {
   if (!visible.length) return null;
   const j = visible[0];
   return html`<div class="job-indicator" title=${j.phase || ''} role="button" tabindex="0" onClick=${() => navigate('jobs')}>
-    <span class="pulse is-on"></span>
-    <div><strong>${JOB_LABEL[j.type] || j.type}</strong><span class="muted small">${j.status === 'queued' ? 'wartet …' : j.phase || 'läuft …'}</span></div>
+    <span class=${`pulse ${j.paused ? '' : 'is-on'}`}></span>
+    <div><strong>${j.paused ? 'KI angehalten' : JOB_LABEL[j.type] || j.type}</strong><span class="muted small">${j.paused ? `${visible.length} Aufträge warten` : j.status === 'queued' ? 'wartet …' : j.phase || 'läuft …'}</span></div>
     ${visible.length > 1 && html`<span class="nav-count">+${visible.length - 1}</span>`}
   </div>`;
 }
