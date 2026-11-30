@@ -1,0 +1,14 @@
+services:
+  diary:
+    build: .
+    image: diary:latest
+    container_name: diary
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:3000"
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Europe/Berlin}
+    volumes:
+      - ./data:/data
