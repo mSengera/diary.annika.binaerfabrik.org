@@ -100,10 +100,52 @@ const localDay = (iso, tz) => new Intl.DateTimeFormat('sv-SE', {
 
 const MOMENT_RE = /dayone-moment:\/*(?:(?:video|audio|pdfAttachment)\/)?([A-Za-z0-9-]+)/g;
 
+// Tags: Groß-/Kleinschreibung ist egal. Pro Tag gilt die häufigste Schreibweise.
+const tagKey = (t) => String(t).trim().replace(/^#/, '').toLocaleLowerCase('de-DE');
+function tagCanonMap() {
+  const counts = new Map(); // key -> Map(spelling -> n)
+  for (const r of db.prepare(`SELECT value FROM entries, json_each(entries.tags)`).all()) {
+    const k = tagKey(r.value);
+    if (!counts.has(k)) counts.set(k, new Map());
+    const m = counts.get(k);
+    m.set(r.value, (m.get(r.value) || 0) + 1);
+  }
+  const out = new Map();
+  for (const [k, m] of counts) {
+    out.set(k, [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'de'))[0][0]);
+  }
+  return out;
+}
+const canonTag = (t, map = tagCanonMap()) => map.get(tagKey(t)) || String(t).trim().replace(/^#/, '');
+
 function cleanTags(tags) {
   if (!Array.isArray(tags)) return [];
-  return [...new Set(tags.map((t) => String(t).trim().replace(/^#/, '')).filter(Boolean))].slice(0, 50);
+  const map = tagCanonMap();
+  const seen = new Set();
+  const out = [];
+  for (const raw of tags) {
+    const t = canonTag(raw, map);
+    if (!t || seen.has(tagKey(t))) continue;
+    seen.add(tagKey(t));
+    out.push(t);
+  }
+  return out.slice(0, 50);
 }
+
+/** Einmalig bzw. bei jedem Start: alle Einträge auf die einheitliche Schreibweise bringen. */
+function normalizeAllTags() {
+  const map = tagCanonMap();
+  const st = db.prepare('UPDATE entries SET tags = ? WHERE id = ?');
+  let changed = 0;
+  for (const r of db.prepare(`SELECT id, tags FROM entries WHERE tags <> '[]'`).all()) {
+    const before = JSON.parse(r.tags || '[]');
+    const seen = new Set();
+    const after = before.map((t) => canonTag(t, map)).filter((t) => t && !seen.has(tagKey(t)) && seen.add(tagKey(t)));
+    if (JSON.stringify(after) !== JSON.stringify(before)) { st.run(JSON.stringify(after), r.id); changed++; }
+  }
+  if (changed) console.log(`[tags] ${changed} Einträge auf einheitliche Schreibweise gebracht`);
+}
+normalizeAllTags();
 
 function entryOut(r) {
   return {
@@ -153,7 +195,7 @@ function entryFilters(q) {
   }
   if (q.tag) {
     where.push('EXISTS (SELECT 1 FROM json_each(e.tags) WHERE value = ?)');
-    p.push(String(q.tag));
+    p.push(canonTag(q.tag));
   }
   if (q.q) {
     for (const term of String(q.q).trim().split(/\s+/).filter(Boolean).slice(0, 8)) {
@@ -209,9 +251,14 @@ app.delete('/api/journals/:id', (req, res) => {
 });
 
 app.get('/api/tags', (req, res) => {
-  res.json(db.prepare(`
-    SELECT value AS tag, count(*) AS count FROM entries, json_each(entries.tags)
-    GROUP BY value ORDER BY count DESC, tag COLLATE NOCASE`).all());
+  const map = tagCanonMap();
+  const counts = new Map();
+  for (const r of db.prepare('SELECT value FROM entries, json_each(entries.tags)').all()) {
+    const t = canonTag(r.value, map);
+    counts.set(t, (counts.get(t) || 0) + 1);
+  }
+  res.json([...counts].map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'de')));
 });
 
 app.get('/api/stats', (req, res) => {

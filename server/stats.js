@@ -76,7 +76,12 @@ export function computeStats({ today, year }) {
     ms.entries++; ms.words += words;
     months.set(m, ms);
 
-    for (const t of parse(r.tags) || []) tags.set(t, (tags.get(t) || 0) + 1);
+    for (const t of parse(r.tags) || []) {
+      const k = t.toLocaleLowerCase('de-DE');
+      const cur = tags.get(k) || { label: t, n: 0 };
+      cur.n++;
+      tags.set(k, cur);
+    }
     const loc = parse(r.location);
     if (loc) {
       const name = loc.localityName || loc.administrativeArea || loc.placeName;
@@ -158,7 +163,7 @@ export function computeStats({ today, year }) {
     timed_entries: timedEntries.n,
     years: [...years.values()].map((y) => ({ year: y.year, entries: y.entries, days: y.days.size, words: y.words, photos: y.photos }))
       .sort((a, b) => b.year.localeCompare(a.year)),
-    top_tags: [...tags].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([tag, count]) => ({ tag, count })),
+    top_tags: [...tags.values()].sort((a, b) => b.n - a.n).slice(0, 12).map((x) => ({ tag: x.label, count: x.n })),
     top_places: [...places].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([place, count]) => ({ place, count })),
     longest_entries: lengths.slice(0, 5),
     ai: { ...ai, answer_words: answerWords },

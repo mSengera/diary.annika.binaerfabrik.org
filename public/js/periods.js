@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'preact/hooks';
-import { html, api, navigate, todayKey, dayLabel, AI_STATUS } from './lib.js';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { html, api, navigate, parseHash, todayKey, dayLabel, AI_STATUS } from './lib.js';
 import { Icon } from './ui.js';
 
 const nf = (n) => (n ?? 0).toLocaleString('de-DE');
@@ -11,21 +11,67 @@ function mondayOf(day) {
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+/** Vorheriger / nächster Zeitraum – ohne auf Serverdaten zu warten. */
+function shiftKey(type, key, dir) {
+  if (type === 'week') {
+    const d = new Date(`${mondayOf(key)}T12:00:00`);
+    d.setDate(d.getDate() + 7 * dir);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  if (type === 'month') {
+    const [y, m] = key.slice(0, 7).split('-').map(Number);
+    const d = new Date(y, m - 1 + dir, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+  return String(Number(key.slice(0, 4)) + dir);
+}
+
+/** Beim Wechsel der Einheit im gleichen Zeitraum bleiben; zeigt er auf heute, dann aktueller Zeitraum. */
+function switchKey(from, key, to) {
+  const today = todayKey();
+  const start = from === 'week' ? key : from === 'month' ? `${key}-01` : `${key}-01-01`;
+  const containsToday = from === 'week' ? mondayOf(today) === key : from === 'month' ? today.startsWith(key) : today.startsWith(key);
+  return normalizeKey(to, containsToday ? today : start);
+}
+
+/** Schlüssel passend zum Typ machen (z. B. von Monat auf Woche wechseln). */
+function normalizeKey(type, key) {
+  if (!key) return defaultKey(type);
+  if (type === 'week') return mondayOf(key.length === 4 ? `${key}-01-04` : key.length === 7 ? `${key}-01` : key);
+  if (type === 'month') return key.length === 4 ? `${key}-01` : key.slice(0, 7);
+  return key.slice(0, 4);
+}
+
 const defaultKey = (type) => (type === 'week' ? mondayOf(todayKey()) : type === 'month' ? todayKey().slice(0, 7) : todayKey().slice(0, 4));
 
 // ---------------------------------------------------------------------------
 export function ReviewView({ route, onMenu }) {
   const type = ['week', 'month', 'year'].includes(route.params.type) ? route.params.type : 'month';
-  const key = route.params.key || defaultKey(type);
-  const [data, setData] = useState(null);
+  const key = normalizeKey(type, route.params.key);
+  // Daten gehören immer zu genau einem Zeitraum – sonst rechnen die Pfeile mit dem alten
+  const [loaded, setLoaded] = useState({ id: null, data: null });
   const [error, setError] = useState('');
+  const reqId = useRef(0);
+  const id = `${type}:${key}`;
+  const data = loaded.id === id ? loaded.data : null;
   const go = (t, k) => navigate('review', { type: t, key: k });
+  // Beim Blättern vom aktuellen Stand der Adresse ausgehen (auch bei schnellen Mehrfachklicks)
+  const step = (dir) => {
+    const cur = parseHash().params;
+    const t = ['week', 'month', 'year'].includes(cur.type) ? cur.type : type;
+    go(t, shiftKey(t, normalizeKey(t, cur.key), dir));
+  };
 
   const load = () => {
+    const my = ++reqId.current;
     const req = type === 'week' ? api.periodWeek(key) : type === 'month' ? api.periodMonth(key) : api.periodYear(key);
-    return req.then((d) => { setData(d); setError(''); }).catch((e) => setError(e.message));
+    return req.then((d) => {
+      if (my !== reqId.current) return; // veraltete Antwort (schnelles Klicken)
+      setLoaded({ id, data: d });
+      setError('');
+    }).catch((e) => { if (my === reqId.current) setError(e.message); });
   };
-  useEffect(() => { setData(null); load(); }, [type, key]);
+  useEffect(() => { setError(''); load(); }, [id]);
 
   // Solange Kurzfassungen oder Rückblicke entstehen, regelmäßig nachladen
   useEffect(() => {
@@ -47,11 +93,12 @@ export function ReviewView({ route, onMenu }) {
       </div>
       <div class="spacer"></div>
       <div class="segmented">
-        ${['week', 'month', 'year'].map((t) => html`<button class=${t === type ? 'is-active' : ''} onClick=${() => go(t, defaultKey(t))}>${TYPE_LABEL[t]}</button>`)}
+        ${['week', 'month', 'year'].map((t) => html`<button class=${t === type ? 'is-active' : ''} onClick=${() => go(t, switchKey(type, key, t))}>${TYPE_LABEL[t]}</button>`)}
       </div>
       <div class="segmented">
-        <button aria-label="Zurück" disabled=${!data} onClick=${() => go(type, data.prev)}><${Icon} name="left" size=${16} /></button>
-        <button aria-label="Weiter" disabled=${!data} onClick=${() => go(type, data.next)}><${Icon} name="right" size=${16} /></button>
+        <button aria-label="Zurück" onClick=${() => step(-1)}><${Icon} name="left" size=${16} /></button>
+        <button onClick=${() => go(type, defaultKey(type))}>Heute</button>
+        <button aria-label="Weiter" onClick=${() => step(1)}><${Icon} name="right" size=${16} /></button>
       </div>
     </header>
 

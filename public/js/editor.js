@@ -348,9 +348,13 @@ export function Editor({ id, params, meta }) {
 
 function TagInput({ tags, onChange, suggestions = [] }) {
   const [value, setValue] = useState('');
+  const lower = (x) => x.toLocaleLowerCase('de-DE');
   const add = (raw) => {
-    const t = raw.trim().replace(/^#/, '').replace(/,$/, '');
-    if (t && !tags.includes(t)) onChange([...tags, t]);
+    let t = raw.trim().replace(/^#/, '').replace(/,$/, '');
+    // Vorhandene Schreibweise übernehmen – Groß-/Kleinschreibung ist egal
+    const known = suggestions.find((s) => lower(s.tag) === lower(t));
+    if (known) t = known.tag;
+    if (t && !tags.some((x) => lower(x) === lower(t))) onChange([...tags, t]);
     setValue('');
   };
   const onKeyDown = (e) => {

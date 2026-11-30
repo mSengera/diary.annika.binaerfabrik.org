@@ -12,7 +12,7 @@ const DEFAULTS = {
   model_summary: process.env.MODEL_SUMMARY || 'qwen3.6:35b',
   recap_routine: '1',
   recap_min_week: '3',
-  recap_min_month: '10',
+  recap_min_month: '5',
   recap_min_year: '30',
   recap_min_words: '100',
   notify_write: '1',
