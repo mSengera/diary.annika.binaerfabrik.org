@@ -100,6 +100,36 @@ aiRouter.get('/ai/jobs', (req, res) => {
   res.json(jobs.map(publicJob));
 });
 
+/** Überblick für die Seite „KI-Aufträge“: laufend, wartend, zuletzt fertig/fehlgeschlagen. */
+aiRouter.get('/ai/jobs/overview', (req, res) => {
+  const since = new Date(Date.now() - (Number(req.query.hours) || 12) * 3600 * 1000).toISOString();
+  const rows = db.prepare(`
+    SELECT j.*, e.text AS entry_text, e.period_key, e.kind
+    FROM ai_jobs j LEFT JOIN entries e ON e.id = coalesce(j.entry_id, (SELECT s.entry_id FROM ai_sessions s WHERE s.id = j.session_id))
+    WHERE j.status IN ('queued','running') OR j.created_at >= ? OR j.finished_at >= ?
+    ORDER BY j.created_at`).all(since, since);
+  const label = (j) => {
+    if (j.type === 'summary') return `Kurzfassung ${j.entry_id?.split(':')[1] || ''}`;
+    if (j.type === 'embed') return 'Gedächtnis aktualisieren';
+    if (j.type === 'chat') return 'Chat-Antwort';
+    const title = (j.entry_text || '').split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).find(Boolean) || 'Eintrag';
+    return title.slice(0, 90);
+  };
+  const jobs = rows.map((j) => {
+    const pub = publicJob(j);
+    const stats = parse(j.stats, null);
+    return {
+      ...pub, label: label(j), kind: j.kind, period_key: j.period_key,
+      entry_id: j.type === 'chat' || j.type === 'summary' ? null : (j.entry_id || null),
+      session_id: j.session_id, duration_s: stats?.total_s ?? (j.started_at && j.finished_at ? (Date.parse(j.finished_at) - Date.parse(j.started_at)) / 1000 : null),
+      words: j.output ? (j.output.match(/[\p{L}\p{N}]+/gu) || []).length : null,
+    };
+  });
+  const entryOf = (j) => j.entry_id || db.prepare('SELECT entry_id FROM ai_sessions WHERE id = ?').get(j.session_id)?.entry_id || null;
+  for (const j of jobs) if (!j.entry_id && j.session_id) j.entry_id = entryOf(j);
+  res.json({ jobs, now: new Date().toISOString() });
+});
+
 aiRouter.get('/ai/jobs/:id/trace', (req, res) => {
   const job = db.prepare('SELECT id, type, model, thinking, output, stats, error FROM ai_jobs WHERE id = ?').get(req.params.id);
   if (!job) return res.status(404).json({ error: 'Nicht gefunden' });

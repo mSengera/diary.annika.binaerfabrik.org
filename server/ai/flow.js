@@ -402,6 +402,14 @@ registerHandler('write', async (ctx) => {
   const raw = stripMedia(s.raw_text);
   const questions = questionsOf(s.id);
   const recap = s.source === 'recap' ? recapContext(entry.id) : null;
+  if (recap) {
+    const mat = recap.freshMaterial();
+    if (mat.trim()) {
+      s.raw_text = mat;
+      db.prepare('UPDATE ai_sessions SET raw_text = ? WHERE id = ?').run(mat, s.id);
+      db.prepare('UPDATE entries SET raw_text = ? WHERE id = ?').run(mat, entry.id);
+    }
+  }
 
   ctx.setPhase('Sucht passende Stilvorbilder…');
   const examples = recap?.examples?.length ? recap.examples : await styleExamples({ entryId: entry.id, raw, signal: ctx.signal });

@@ -70,6 +70,7 @@ export const api = {
   aiModels: () => request('GET', '/api/ai/models'),
   aiWarm: (purpose) => request('POST', '/api/ai/warm', { purpose }).catch(() => {}),
   aiJobs: () => request('GET', '/api/ai/jobs'),
+  jobsOverview: () => request('GET', '/api/ai/jobs/overview'),
   aiStart: (entryId, mode) => request('POST', `/api/entries/${entryId}/ai`, { mode }),
   aiOfEntry: (entryId) => request('GET', `/api/entries/${entryId}/ai`),
   aiAnswer: (questionId, d) => request('PUT', `/api/ai/questions/${questionId}`, d),

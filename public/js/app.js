@@ -10,6 +10,7 @@ import { ChatView } from './chat.js';
 import { MapView } from './maps.js';
 import { ReviewView } from './periods.js';
 import { registerServiceWorker } from './push.js';
+import { JobsView } from './jobs.js';
 
 const JOURNAL_COLORS = ['#4f5bd5', '#e0663a', '#2f9e74', '#c2477d', '#d19a1f', '#3a8fd9', '#8a5cd1', '#6b7280'];
 
@@ -54,7 +55,7 @@ function JobIndicator() {
   const visible = jobs.filter((j) => j.type !== 'embed' || j.status === 'running');
   if (!visible.length) return null;
   const j = visible[0];
-  return html`<div class="job-indicator" title=${j.phase || ''}>
+  return html`<div class="job-indicator" title=${j.phase || ''} role="button" tabindex="0" onClick=${() => navigate('jobs')}>
     <span class="pulse is-on"></span>
     <div><strong>${JOB_LABEL[j.type] || j.type}</strong><span class="muted small">${j.status === 'queued' ? 'wartet …' : j.phase || 'läuft …'}</span></div>
     ${visible.length > 1 && html`<span class="nav-count">+${visible.length - 1}</span>`}
@@ -156,6 +157,7 @@ function Shell({ auth }) {
   let main;
   if (route.view === 'calendar') main = html`<${CalendarView} route=${route} onMenu=${openNav} />`;
   else if (route.view === 'media') main = html`<${MediaView} onMenu=${openNav} />`;
+  else if (route.view === 'jobs') main = html`<${JobsView} onMenu=${openNav} />`;
   else if (route.view === 'review') main = html`<${ReviewView} route=${route} onMenu=${openNav} />`;
   else if (route.view === 'map') main = html`<${MapView} key=${route.params.entry || 'map'} route=${route} onMenu=${openNav} />`;
   else if (route.view === 'chat') main = html`<${ChatView} route=${route} onMenu=${openNav} />`;

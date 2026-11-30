@@ -200,7 +200,11 @@ export function recapContext(entryId) {
                                AND text NOT LIKE '%Rückblick wird vorbereitet%' ORDER BY created_at DESC LIMIT 2`).all(p.type, entryId)
     .map((r) => ({ entry_id: r.id, day: r.day, text: cap(stripMedia(r.text), 3500) }));
   const days = new Map(entriesIn(p).map((x) => [x.day, x.id]));
-  return { period: p, examples, refFor: (day) => (days.has(day) ? { entry_id: days.get(day), day } : null) };
+  return {
+    period: p, examples, refFor: (day) => (days.has(day) ? { entry_id: days.get(day), day } : null),
+    // Material frisch beim Schreiben – so fließen inzwischen fertige Wochen-/Monatsrückblicke mit ein
+    freshMaterial: () => material(p, { forRecap: true }),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -345,6 +349,30 @@ periodRouter.post('/periods/backfill', (req, res) => {
     if (p.end >= today || recapOf(p) || !enoughFor(p)) continue;
     const id = createRecap(p, { mode: 'direct', auto: true });
     created.push({ key: p.key, entry_id: id });
+  }
+  res.json({ created: created.length, items: created });
+});
+
+/** Alle überfälligen Rückblicke automatisch (ohne Rückfragen): erst Wochen, dann Monate, dann Jahre. */
+export function overdueRecaps(today = todayBerlin()) {
+  const first = db.prepare("SELECT min(day) AS d FROM entries WHERE kind = 'entry'").get().d;
+  if (!first) return [];
+  const list = [];
+  const ok = (p) => p.end < today && !recapOf(p) && enoughFor(p);
+  for (let w = mondayOf(first); w <= today; w = addDays(w, 7)) { const p = period('week', w); if (ok(p)) list.push(p); }
+  const y0 = Number(first.slice(0, 4)), y1 = Number(today.slice(0, 4));
+  for (let y = y0; y <= y1; y++) for (let m = 1; m <= 12; m++) { const p = period('month', `${y}-${pad(m)}`); if (ok(p)) list.push(p); }
+  for (let y = y0; y <= y1; y++) { const p = period('year', String(y)); if (ok(p)) list.push(p); }
+  return list;
+}
+
+periodRouter.get('/periods/overdue', (req, res) => res.json(overdueRecaps().map((p) => ({ key: p.key, label: p.label, title: p.title }))));
+
+periodRouter.post('/periods/overdue', (req, res) => {
+  const created = [];
+  for (const p of overdueRecaps()) {
+    try { created.push({ key: p.key, entry_id: createRecap(p, { mode: 'direct', auto: true }) }); }
+    catch (err) { console.warn('[overdue]', p.key, err.message); }
   }
   res.json({ created: created.length, items: created });
 });
